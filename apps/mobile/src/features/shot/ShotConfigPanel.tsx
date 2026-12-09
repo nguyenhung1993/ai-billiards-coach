@@ -1,10 +1,15 @@
-import React from "react";
+import React, { useState } from "react";
 import { Pressable, StyleSheet, Text, View } from "react-native";
+import { Ionicons } from "@expo/vector-icons";
 import { AppButton } from "@/components/AppButton";
 import { FeedbackBanner } from "@/components/FeedbackBanner";
 import { StatusBadge } from "@/components/StatusBadge";
 import { SurfaceCard } from "@/components/SurfaceCard";
 import { THEME } from "@/constants/theme";
+import {
+  evaluateBestPocketForShot,
+  type AutoBestPocketResult,
+} from "@/features/physics/autoBestPocket";
 import {
   MAX_POSITION_GOAL_RADIUS_MM,
   MIN_POSITION_GOAL_RADIUS_MM,
@@ -60,12 +65,27 @@ export function ShotConfigPanel({
   onTogglePlaceGoalMode,
   onAnalyzeShot,
 }: ShotConfigPanelProps) {
+  const [autoPocketAdvice, setAutoPocketAdvice] = useState<AutoBestPocketResult | null>(null);
+
   const canAnalyze =
     Boolean(cueBallId) &&
     Boolean(targetBallId) &&
     Boolean(targetPocketId) &&
     cueBallId !== targetBallId &&
     overlappingPairCount === 0;
+
+  const handleAutoPickPocket = () => {
+    const evaluated = evaluateBestPocketForShot({
+      table,
+      balls,
+      cueBallId,
+      targetBallId,
+    });
+    setAutoPocketAdvice(evaluated);
+    if (evaluated.bestPocketId) {
+      onSelectPocket(evaluated.bestPocketId);
+    }
+  };
 
   return (
     <View style={styles.container}>
@@ -116,7 +136,33 @@ export function ShotConfigPanel({
 
       {/* Target Pocket Selection */}
       <SurfaceCard tone="default" style={styles.card}>
-        <Text style={styles.sectionTitle}>2. Chọn lỗ đích (6 lỗ bàn Pool)</Text>
+        <View style={styles.headerRow}>
+          <Text style={styles.sectionTitle}>2. Chọn lỗ đích (6 lỗ bàn Pool)</Text>
+          <Pressable
+            testID="auto-best-pocket-btn"
+            onPress={handleAutoPickPocket}
+            disabled={!cueBallId || !targetBallId || cueBallId === targetBallId}
+            style={[
+              styles.autoPocketBtn,
+              (!cueBallId || !targetBallId || cueBallId === targetBallId)
+                ? styles.autoPocketBtnDisabled
+                : undefined,
+            ]}
+          >
+            <Ionicons name="sparkles" size={12} color={THEME.colors.neonGreen} />
+            <Text style={styles.autoPocketBtnText}>Tự chọn lỗ ngon</Text>
+          </Pressable>
+        </View>
+
+        {autoPocketAdvice ? (
+          <FeedbackBanner
+            testID="auto-pocket-advice-banner"
+            severity={autoPocketAdvice.recommendSafety ? "warning" : "success"}
+            title={autoPocketAdvice.headlineVi}
+            description={autoPocketAdvice.detailVi}
+          />
+        ) : null}
+
         <View style={styles.pocketGrid}>
           {table.pockets.map((pocket) => {
             const active = pocket.id === targetPocketId;
@@ -251,6 +297,26 @@ const styles = StyleSheet.create({
     fontSize: 15,
     fontWeight: "700",
     color: THEME.colors.textPrimary,
+    flexShrink: 1,
+  },
+  autoPocketBtn: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 4,
+    paddingHorizontal: 9,
+    paddingVertical: 5,
+    borderRadius: THEME.radius.full,
+    borderWidth: 1,
+    borderColor: THEME.colors.neonGreen,
+    backgroundColor: "rgba(34, 255, 136, 0.12)",
+  },
+  autoPocketBtnDisabled: {
+    opacity: 0.4,
+  },
+  autoPocketBtnText: {
+    fontSize: 11,
+    fontWeight: "700",
+    color: THEME.colors.neonGreen,
   },
   subLabel: {
     fontSize: 12,

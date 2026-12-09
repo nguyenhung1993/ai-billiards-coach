@@ -13,6 +13,18 @@ export type LocalSimulationStatus =
   | "foul_scratch"
   | "miss";
 
+export type PlaybackBallFrame = {
+  readonly id: string;
+  readonly x: number;
+  readonly y: number;
+  readonly pocketed: boolean;
+};
+
+export type PlaybackFrame = {
+  readonly t: number;
+  readonly balls: readonly PlaybackBallFrame[];
+};
+
 export type LocalSimulationOutcome = {
   readonly cueTrajectory: readonly Point2D[];
   readonly objectTrajectory: readonly Point2D[];
@@ -30,6 +42,7 @@ export type LocalSimulationOutcome = {
   readonly status: LocalSimulationStatus;
   readonly statusLabelVi: string;
   readonly durationSeconds: number;
+  readonly frames?: readonly PlaybackFrame[];
 };
 
 const EPSILON = 1e-9;
@@ -133,6 +146,7 @@ export function simulateShotLocal(params: {
   readonly spin: LocalSpinInput;
   readonly dt?: number;
   readonly maxDurationSeconds?: number;
+  readonly recordFrames?: boolean;
 }): LocalSimulationOutcome {
   const {
     table,
@@ -142,6 +156,7 @@ export function simulateShotLocal(params: {
     targetPocketId,
     aimAngleRad,
     initialSpeedMmS,
+    recordFrames = false,
   } = params;
   const dt = params.dt ?? 0.005; // 200 Hz + analytical continuous TOI -> ~1.5-2.5 ms per shot on mobile
   const maxDurationSeconds = params.maxDurationSeconds ?? 6.5;
@@ -294,6 +309,25 @@ export function simulateShotLocal(params: {
 
   const maxSteps = Math.max(1, Math.ceil(maxDurationSeconds / dt));
   let elapsedS = 0;
+
+  const playbackFrames: PlaybackFrame[] | undefined = recordFrames ? [] : undefined;
+  const pushPlaybackFrame = (tVal: number) => {
+    if (!playbackFrames) return;
+    const snap: PlaybackBallFrame[] = new Array(nBalls);
+    for (let i = 0; i < nBalls; i += 1) {
+      snap[i] = {
+        id: ids[i]!,
+        x: Number(px[i]!.toFixed(1)),
+        y: Number(py[i]!.toFixed(1)),
+        pocketed: pocketed[i]!,
+      };
+    }
+    playbackFrames.push({ t: Number(tVal.toFixed(3)), balls: snap });
+  };
+  if (recordFrames) {
+    pushPlaybackFrame(0);
+  }
+  const frameStride = Math.max(1, Math.round(0.032 / dt)); // ~30 FPS lightweight keyframes
 
   // Collinear-aware trajectory recorder: preserves 100% of collision/cushion vertices
   // while keeping total Skia polyline points compact (~12-45 pts instead of 400-600 pts).
@@ -602,6 +636,10 @@ export function simulateShotLocal(params: {
       }
     }
 
+    if (recordFrames && (keyEvent || step % frameStride === 0)) {
+      pushPlaybackFrame(elapsedS);
+    }
+
     if (!spinActive) {
       let settled = true;
       for (let i = 0; i < nBalls; i += 1) {
@@ -623,6 +661,9 @@ export function simulateShotLocal(params: {
   const foy = py[targetIdx]!;
   if (Math.hypot(fox - lastObjX, foy - lastObjY) > 0.2) {
     objTraj.push({ x: Number(fox.toFixed(1)), y: Number(foy.toFixed(1)) });
+  }
+  if (recordFrames) {
+    pushPlaybackFrame(elapsedS);
   }
 
   // Classify outcome cleanly in Vietnamese
@@ -668,5 +709,65 @@ export function simulateShotLocal(params: {
     status,
     statusLabelVi,
     durationSeconds: Number(elapsedS.toFixed(3)),
+    ...(playbackFrames ? { frames: playbackFrames } : {}),
   };
+}
+
+/**
+ * Sample interpolated ball positions at playback time `timeS` from recorded keyframes.
+ * Returns only active (non-pocketed) balls so potted balls smoothly disappear into pockets.
+ */
+export function sampleBallsAtPlaybackTime(
+  baseBalls: readonly Ball[],
+  frames: readonly PlaybackFrame[],
+  timeS: number
+): Ball[] {
+  if (frames.length === 0) return [...baseBalls];
+  if (timeS <= frames[0]!.t) {
+    return [...baseBalls];
+  }
+  const last = frames[frames.length - 1]!;
+  if (timeS >= last.t) {
+    const map = new Map(last.balls.map((b) => [b.id, b]));
+    return baseBalls
+      .map((ball) => {
+        const snap = map.get(ball.id);
+        if (!snap) return ball;
+        if (snap.pocketed) return null;
+        return { ...ball, position: { x: snap.x, y: snap.y } };
+      })
+      .filter((b): b is Ball => b !== null);
+  }
+
+  // Binary search for surrounding keyframes
+  let lo = 0;
+  let hi = frames.length - 1;
+  while (lo + 1 < hi) {
+    const mid = (lo + hi) >> 1;
+    if (frames[mid]!.t <= timeS) lo = mid;
+    else hi = mid;
+  }
+  const f0 = frames[lo]!;
+  const f1 = frames[hi]!;
+  const span = Math.max(f1.t - f0.t, 1e-6);
+  const alpha = Math.max(0, Math.min(1, (timeS - f0.t) / span));
+
+  const map0 = new Map(f0.balls.map((b) => [b.id, b]));
+  const map1 = new Map(f1.balls.map((b) => [b.id, b]));
+
+  return baseBalls
+    .map((ball) => {
+      const b0 = map0.get(ball.id);
+      const b1 = map1.get(ball.id);
+      if (!b0 || !b1) return ball;
+      if (b0.pocketed || (b1.pocketed && alpha > 0.7)) return null;
+      return {
+        ...ball,
+        position: {
+          x: b0.x + (b1.x - b0.x) * alpha,
+          y: b0.y + (b1.y - b0.y) * alpha,
+        },
+      };
+    })
+    .filter((b): b is Ball => b !== null);
 }

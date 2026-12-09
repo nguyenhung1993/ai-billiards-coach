@@ -38,6 +38,19 @@ export default function TabsLayout() {
         }}
       />
       <Tabs.Screen
+        name="practice"
+        options={{
+          title: "Luyện tập",
+          tabBarIcon: ({ color, size }) => (
+            <Ionicons
+              name="school-outline"
+              size={size}
+              color={typeof color === "string" ? color : THEME.colors.textMuted}
+            />
+          ),
+        }}
+      />
+      <Tabs.Screen
         name="history"
         options={{
           title: "Lịch sử",

@@ -8,6 +8,7 @@ import {
   View,
 } from "react-native";
 import { useFocusEffect, useLocalSearchParams, useRouter } from "expo-router";
+import { Ionicons } from "@expo/vector-icons";
 import { SafeAreaView } from "react-native-safe-area-context";
 import { AppButton } from "@/components/AppButton";
 import { EmptyState } from "@/components/EmptyState";
@@ -25,6 +26,7 @@ import {
   spinToTipContact,
   type LocalSpinInput,
 } from "@/features/physics/localSimulator";
+import { useShotPlayback } from "@/features/physics/useShotPlayback";
 import {
   PoolTableCanvas,
   type TrajectoryOverlayData,
@@ -129,6 +131,41 @@ export default function ResultDetailScreen() {
     Math.max(0, (resolvedResult?.candidates.length ?? 1) - 1)
   );
   const activeCandidate = resolvedResult?.candidates[activeIndex] ?? null;
+
+  const playbackSpeedForCandidate = useMemo(() => {
+    if (!activeCandidate) return 2850;
+    const rails = activeCandidate.railContactPoints?.length ?? 0;
+    if (activeCandidate.speedLevel === "low") return 1750;
+    if (activeCandidate.speedLevel === "medium") return rails >= 1 ? 2550 : 2450;
+    if (rails >= 3) return 4200;
+    if (rails === 2) return 3500;
+    return 3350;
+  }, [activeCandidate]);
+
+  const playbackAimRad = isSandboxMode
+    ? sandboxAimRad
+    : (activeCandidate?.aimAngle ?? null);
+  const playbackSpin = useMemo<LocalSpinInput>(
+    () =>
+      isSandboxMode
+        ? sandboxSpin
+        : {
+            horizontal: activeCandidate?.spin.horizontal ?? 0,
+            vertical: activeCandidate?.spin.vertical ?? 0,
+          },
+    [isSandboxMode, sandboxSpin, activeCandidate?.spin.horizontal, activeCandidate?.spin.vertical]
+  );
+
+  const playback = useShotPlayback({
+    table: editor.table,
+    balls: editor.balls,
+    cueBallId: editor.cueBallId,
+    targetBallId: editor.targetBallId,
+    targetPocketId: resolvedResult?.targetPocketId ?? null,
+    aimAngleRad: playbackAimRad,
+    speedMmS: isSandboxMode ? sandboxSpeed : playbackSpeedForCandidate,
+    spin: playbackSpin,
+  });
 
   const seedSandboxFromCurrent = useCallback(() => {
     if (activeCandidate) {
@@ -387,17 +424,95 @@ export default function ResultDetailScreen() {
         {/* 1. Single-Path PoolTableCanvas (switches seamlessly to interactive aim-shot in Sandbox mode) */}
         <PoolTableCanvas
           table={editor.table}
-          balls={editor.balls}
+          balls={playback.displayBalls}
           cueBallId={editor.cueBallId}
           targetBallId={editor.targetBallId}
           targetPocketId={resolvedResult.targetPocketId}
           positionGoal={resolvedResult.positionGoal ?? editor.positionGoal}
           trajectories={trajectoryOverlay}
-          interactionMode={isSandboxMode ? "aim-shot" : "readonly"}
-          aimAngleRad={isSandboxMode ? sandboxAimRad : null}
+          interactionMode={isSandboxMode && !playback.isPlaying ? "aim-shot" : "readonly"}
+          aimAngleRad={isSandboxMode && !playback.isPlaying ? sandboxAimRad : null}
           onChangeAimAngle={setSandboxAimRad}
           isActive={isScreenFocused}
         />
+
+        {/* Compact Live Playback Bar (0.5x Slow-Motion / 1.0x Normal) */}
+        {playbackAimRad !== null ? (
+          <View style={styles.playbackRow}>
+            <Pressable
+              testID="shot-playback-toggle-btn"
+              onPress={playback.togglePlay}
+              style={[
+                styles.playBtn,
+                playback.isPlaying ? styles.playBtnActive : undefined,
+              ]}
+            >
+              <Ionicons
+                name={playback.isPlaying ? "pause" : "play"}
+                size={13}
+                color={playback.isPlaying ? THEME.colors.bgPrimary : THEME.colors.neonGreen}
+              />
+              <Text
+                style={[
+                  styles.playBtnText,
+                  playback.isPlaying ? styles.playBtnTextActive : undefined,
+                ]}
+              >
+                {playback.isPlaying
+                  ? "Tạm dừng"
+                  : playback.hasFinished
+                    ? "Chạy lại"
+                    : "Chạy mô phỏng"}
+              </Text>
+            </Pressable>
+
+            <View style={styles.playbackRight}>
+              <Pressable
+                testID="playback-rate-slow"
+                onPress={() => playback.setPlaybackRate(0.5)}
+                style={[
+                  styles.rateChip,
+                  playback.playbackRate === 0.5 ? styles.rateChipActive : undefined,
+                ]}
+              >
+                <Text
+                  style={[
+                    styles.rateChipText,
+                    playback.playbackRate === 0.5 ? styles.rateChipTextActive : undefined,
+                  ]}
+                >
+                  0.5×
+                </Text>
+              </Pressable>
+              <Pressable
+                testID="playback-rate-normal"
+                onPress={() => playback.setPlaybackRate(1)}
+                style={[
+                  styles.rateChip,
+                  playback.playbackRate === 1 ? styles.rateChipActive : undefined,
+                ]}
+              >
+                <Text
+                  style={[
+                    styles.rateChipText,
+                    playback.playbackRate === 1 ? styles.rateChipTextActive : undefined,
+                  ]}
+                >
+                  1.0×
+                </Text>
+              </Pressable>
+              {playback.progress > 0 ? (
+                <Pressable
+                  testID="playback-reset-btn"
+                  onPress={playback.stopAndReset}
+                  style={styles.rateChip}
+                >
+                  <Ionicons name="refresh" size={13} color={THEME.colors.textSecondary} />
+                </Pressable>
+              ) : null}
+            </View>
+          </View>
+        ) : null}
 
         {/* Compact Single-Row Legend */}
         <View style={styles.legendRow}>
@@ -729,6 +844,62 @@ const styles = StyleSheet.create({
     fontSize: 11,
     fontWeight: "600",
     color: THEME.colors.textSecondary,
+  },
+  playbackRow: {
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "space-between",
+    gap: THEME.spacing.xs,
+  },
+  playBtn: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 5,
+    paddingHorizontal: 11,
+    paddingVertical: 5,
+    borderRadius: THEME.radius.full,
+    borderWidth: 1,
+    borderColor: THEME.colors.neonGreen,
+    backgroundColor: "rgba(34, 255, 136, 0.10)",
+  },
+  playBtnActive: {
+    backgroundColor: THEME.colors.neonGreen,
+  },
+  playBtnText: {
+    fontSize: 11.5,
+    fontWeight: "700",
+    color: THEME.colors.neonGreen,
+  },
+  playBtnTextActive: {
+    color: THEME.colors.bgPrimary,
+  },
+  playbackRight: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 5,
+  },
+  rateChip: {
+    paddingHorizontal: 8,
+    height: 26,
+    borderRadius: THEME.radius.full,
+    borderWidth: 1,
+    borderColor: THEME.colors.borderStrong,
+    backgroundColor: THEME.colors.bgSurface,
+    alignItems: "center",
+    justifyContent: "center",
+  },
+  rateChipActive: {
+    borderColor: THEME.colors.neonGreen,
+    backgroundColor: "rgba(34, 255, 136, 0.14)",
+  },
+  rateChipText: {
+    fontSize: 11,
+    fontWeight: "700",
+    color: THEME.colors.textSecondary,
+    fontVariant: ["tabular-nums"],
+  },
+  rateChipTextActive: {
+    color: THEME.colors.neonGreen,
   },
   selectorBar: {
     flexDirection: "row",
