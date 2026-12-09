@@ -39,7 +39,7 @@ export type TrajectoryOverlayData = {
   readonly collisionWarningPoint?: Point2D;
 };
 
-export type CanvasInteractionMode = "edit-balls" | "place-goal" | "readonly";
+export type CanvasInteractionMode = "edit-balls" | "place-goal" | "aim-shot" | "readonly";
 
 export type PoolTableCanvasProps = {
   readonly table: Table;
@@ -53,6 +53,8 @@ export type PoolTableCanvasProps = {
   readonly trajectories?: TrajectoryOverlayData;
   readonly interactionMode?: CanvasInteractionMode;
   readonly isActive?: boolean;
+  readonly aimAngleRad?: number | null;
+  readonly onChangeAimAngle?: (nextAngleRad: number) => void;
   readonly onSelectBall?: (ballId: string | null) => void;
   readonly onBeginDragBall?: (ballId: string) => void;
   readonly onMoveBall?: (ballId: string, nextPositionMm: Point2D) => void;
@@ -91,6 +93,7 @@ type DragTarget =
   | { readonly kind: "none" }
   | { readonly kind: "ball"; readonly ballId: string }
   | { readonly kind: "goal" }
+  | { readonly kind: "aim" }
   | { readonly kind: "pan"; readonly startPanX: number; readonly startPanY: number };
 
 export function PoolTableCanvas({
@@ -105,6 +108,8 @@ export function PoolTableCanvas({
   trajectories,
   interactionMode = "edit-balls",
   isActive = true,
+  aimAngleRad = null,
+  onChangeAimAngle,
   onSelectBall,
   onBeginDragBall,
   onMoveBall,
@@ -158,11 +163,13 @@ export function PoolTableCanvas({
   const latestRef = useRef({
     table,
     balls,
+    cueBallId,
     positionGoal,
     viewport,
     zoom,
     pan,
     interactionMode,
+    onChangeAimAngle,
     onSelectBall,
     onBeginDragBall,
     onMoveBall,
@@ -172,11 +179,13 @@ export function PoolTableCanvas({
   latestRef.current = {
     table,
     balls,
+    cueBallId,
     positionGoal,
     viewport,
     zoom,
     pan,
     interactionMode,
+    onChangeAimAngle,
     onSelectBall,
     onBeginDragBall,
     onMoveBall,
@@ -196,11 +205,13 @@ export function PoolTableCanvas({
           const {
             table: currTable,
             balls: currBalls,
+            cueBallId: currCueId,
             positionGoal: currGoal,
             viewport: vp,
             zoom: currZoom,
             pan: currPan,
             interactionMode: mode,
+            onChangeAimAngle: changeAimCb,
             onSelectBall: selectBallCb,
             onBeginDragBall: beginDragCb,
             onSelectPocket: selectPocketCb,
@@ -212,6 +223,20 @@ export function PoolTableCanvas({
             y: evt.nativeEvent.locationY,
           };
           touchStartPxRef.current = touchPx;
+
+          if (mode === "aim-shot") {
+            const cueBall = currBalls.find((b) => b.id === currCueId) ?? currBalls.find((b) => b.type === "cue");
+            if (cueBall) {
+              const mm = screenPxToTableMm(touchPx, vp);
+              const dx = mm.x - cueBall.position.x;
+              const dy = mm.y - cueBall.position.y;
+              if (Math.hypot(dx, dy) > 8) {
+                changeAimCb?.(Math.atan2(dy, dx));
+              }
+              dragTargetRef.current = { kind: "aim" };
+            }
+            return;
+          }
 
           if (mode === "place-goal") {
             const mm = screenPxToTableMm(touchPx, vp);
@@ -254,7 +279,10 @@ export function PoolTableCanvas({
         onPanResponderMove: (_, gestureState) => {
           const target = dragTargetRef.current;
           const {
+            balls: currBalls,
+            cueBallId: currCueId,
             viewport: vp,
+            onChangeAimAngle: changeAimCb,
             onMoveBall: moveBallCb,
             onMovePositionGoal: moveGoalCb,
           } = latestRef.current;
@@ -264,7 +292,17 @@ export function PoolTableCanvas({
             y: touchStartPxRef.current.y + gestureState.dy,
           };
 
-          if (target.kind === "ball") {
+          if (target.kind === "aim") {
+            const cueBall = currBalls.find((b) => b.id === currCueId) ?? currBalls.find((b) => b.type === "cue");
+            if (cueBall) {
+              const mm = screenPxToTableMm(currentPx, vp);
+              const dx = mm.x - cueBall.position.x;
+              const dy = mm.y - cueBall.position.y;
+              if (Math.hypot(dx, dy) > 8) {
+                changeAimCb?.(Math.atan2(dy, dx));
+              }
+            }
+          } else if (target.kind === "ball") {
             const mm = screenPxToTableMm(currentPx, vp);
             moveBallCb?.(target.ballId, mm);
           } else if (target.kind === "goal") {
@@ -611,6 +649,46 @@ export function PoolTableCanvas({
                 </Circle>
               );
             })() : null}
+
+            {/* Interactive Live Aim Guide Ray & Handle (Sandbox "Tự thử" mode) */}
+            {interactionMode === "aim-shot" && aimAngleRad !== null && (() => {
+              const cueBall = balls.find((b) => b.id === cueBallId) ?? balls.find((b) => b.type === "cue");
+              if (!cueBall) return null;
+              const startPx = tableMmToScreenPx(cueBall.position, viewport);
+              const handleDistMm = 420;
+              const handleMm = {
+                x: Math.max(20, Math.min(table.width - 20, cueBall.position.x + Math.cos(aimAngleRad) * handleDistMm)),
+                y: Math.max(20, Math.min(table.height - 20, cueBall.position.y + Math.sin(aimAngleRad) * handleDistMm)),
+              };
+              const handlePx = tableMmToScreenPx(handleMm, viewport);
+              return (
+                <>
+                  <Line
+                    p1={vec(startPx.x, startPx.y)}
+                    p2={vec(handlePx.x, handlePx.y)}
+                    color="#22FF88"
+                    strokeWidth={2.2}
+                  >
+                    <DashPathEffect intervals={[5, 4]} />
+                  </Line>
+                  <Circle
+                    cx={handlePx.x}
+                    cy={handlePx.y}
+                    r={7.5}
+                    color="rgba(34, 255, 136, 0.28)"
+                  />
+                  <Circle
+                    cx={handlePx.x}
+                    cy={handlePx.y}
+                    r={7.5}
+                    color="#22FF88"
+                    style="stroke"
+                    strokeWidth={2}
+                  />
+                  <Circle cx={handlePx.x} cy={handlePx.y} r={2.5} color="#FFFFFF" />
+                </>
+              );
+            })()}
 
             {trajectories?.collisionWarningPoint ? (() => {
               const cw = tableMmToScreenPx(trajectories.collisionWarningPoint, viewport);

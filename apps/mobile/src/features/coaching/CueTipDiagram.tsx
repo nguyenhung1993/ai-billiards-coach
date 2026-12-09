@@ -1,27 +1,74 @@
-import React from "react";
-import { StyleSheet, Text, View } from "react-native";
+import React, { useMemo, useRef } from "react";
+import { PanResponder, StyleSheet, Text, View } from "react-native";
 import { THEME } from "@/constants/theme";
 
 export type CueTipDiagramProps = {
   readonly horizontal: number; // [-0.65, +0.65] (- left, + right)
   readonly vertical: number;   // [-0.65, +0.65] (- draw/bottom, + follow/top)
   readonly size?: number;
+  readonly interactive?: boolean;
+  readonly caption?: string;
+  readonly onChangeTip?: (horizontal: number, vertical: number) => void;
 };
+
+const MAX_SAFE_TIP_RADIUS = 0.65;
 
 /**
  * Visual white cue-ball diagram showing where the cue tip should strike.
  * Positive vertical (+1) is above center (topspin/follow); negative (-1) is below center (draw).
+ * Supports direct finger touch/drag when `interactive={true}` (clamped inside miscue-safe 0.65R circle).
  */
 export function CueTipDiagram({
   horizontal,
   vertical,
   size = 74,
+  interactive = false,
+  caption = "Điểm chạm cơ",
+  onChangeTip,
 }: CueTipDiagramProps) {
   const radius = size / 2;
   const clampedH = Math.max(-0.75, Math.min(0.75, horizontal));
   const clampedV = Math.max(-0.75, Math.min(0.75, vertical));
 
-  const dotSize = 10;
+  const latestRef = useRef({ interactive, radius, onChangeTip });
+  latestRef.current = { interactive, radius, onChangeTip };
+  const touchStartRef = useRef({ x: radius, y: radius });
+
+  const emitFromLocalPoint = (lx: number, ly: number) => {
+    const { radius: r, onChangeTip: cb } = latestRef.current;
+    if (!cb || r <= 8) return;
+    const usable = r - 6;
+    let normH = (lx - r) / usable;
+    let normV = -(ly - r) / usable;
+    const mag = Math.hypot(normH, normV);
+    if (mag > MAX_SAFE_TIP_RADIUS) {
+      normH = (normH / mag) * MAX_SAFE_TIP_RADIUS;
+      normV = (normV / mag) * MAX_SAFE_TIP_RADIUS;
+    }
+    cb(Number(normH.toFixed(3)), Number(normV.toFixed(3)));
+  };
+
+  const panResponder = useMemo(
+    () =>
+      PanResponder.create({
+        onStartShouldSetPanResponder: () => latestRef.current.interactive,
+        onMoveShouldSetPanResponder: () => latestRef.current.interactive,
+        onPanResponderGrant: (evt) => {
+          const lx = evt.nativeEvent.locationX;
+          const ly = evt.nativeEvent.locationY;
+          touchStartRef.current = { x: lx, y: ly };
+          emitFromLocalPoint(lx, ly);
+        },
+        onPanResponderMove: (_, gestureState) => {
+          const lx = touchStartRef.current.x + gestureState.dx;
+          const ly = touchStartRef.current.y + gestureState.dy;
+          emitFromLocalPoint(lx, ly);
+        },
+      }),
+    []
+  );
+
+  const dotSize = interactive ? 14 : 10;
   const dotX = radius + clampedH * (radius - 6) - dotSize / 2;
   const dotY = radius - clampedV * (radius - 6) - dotSize / 2;
   const safeRingSize = size * 0.65;
@@ -30,17 +77,20 @@ export function CueTipDiagram({
     <View style={styles.wrap}>
       <View
         testID="cue-tip-diagram"
+        {...(interactive ? panResponder.panHandlers : {})}
         style={[
           styles.ball,
+          interactive ? styles.ballInteractive : undefined,
           { width: size, height: size, borderRadius: radius },
         ]}
       >
         {/* Center crosshairs */}
-        <View style={[styles.crossH, { top: radius - 0.5, width: size }]} />
-        <View style={[styles.crossV, { left: radius - 0.5, height: size }]} />
+        <View pointerEvents="none" style={[styles.crossH, { top: radius - 0.5, width: size }]} />
+        <View pointerEvents="none" style={[styles.crossV, { left: radius - 0.5, height: size }]} />
 
         {/* Miscue-safe inner ring (65% radius) */}
         <View
+          pointerEvents="none"
           style={[
             styles.safeRing,
             {
@@ -53,8 +103,9 @@ export function CueTipDiagram({
           ]}
         />
 
-        {/* Recommended tip contact dot */}
+        {/* Recommended or user-dragged tip contact dot */}
         <View
+          pointerEvents="none"
           testID="cue-tip-dot"
           style={[
             styles.tipDot,
@@ -68,7 +119,7 @@ export function CueTipDiagram({
           ]}
         />
       </View>
-      <Text style={styles.caption}>Điểm chạm cơ</Text>
+      <Text style={styles.caption}>{caption}</Text>
     </View>
   );
 }
@@ -84,6 +135,10 @@ const styles = StyleSheet.create({
     borderColor: THEME.colors.borderStrong,
     position: "relative",
     overflow: "hidden",
+  },
+  ballInteractive: {
+    borderColor: THEME.colors.neonGreen,
+    borderWidth: 2.5,
   },
   crossH: {
     position: "absolute",

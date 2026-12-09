@@ -16,7 +16,15 @@ import { StatusBadge, type BadgeTone } from "@/components/StatusBadge";
 import { SurfaceCard } from "@/components/SurfaceCard";
 import { THEME } from "@/constants/theme";
 import { CoachChatCard } from "@/features/coaching/CoachChatCard";
+import { SandboxControlCard } from "@/features/coaching/SandboxControlCard";
 import { ShotCandidateCard } from "@/features/coaching/ShotCandidateCard";
+import {
+  describeLocalSpeedVi,
+  describeLocalSpinVi,
+  simulateShotLocal,
+  spinToTipContact,
+  type LocalSpinInput,
+} from "@/features/physics/localSimulator";
 import {
   PoolTableCanvas,
   type TrajectoryOverlayData,
@@ -25,6 +33,7 @@ import { POCKET_LABELS_VI } from "@/features/table/tableGeometry";
 import type { ApiErrorInfo } from "@/services/apiClient";
 import {
   fetchShotAnalysisById,
+  type ShotAnalysisResponseApi,
   type ShotCandidateApi,
 } from "@/services/shotAnalysisApi";
 import { openCachedAnalysis, selectCandidateIndex } from "@/store/analysisSlice";
@@ -61,6 +70,10 @@ export default function ResultDetailScreen() {
   const [remoteError, setRemoteError] = useState<string | null>(null);
   const [isScreenFocused, setIsScreenFocused] = useState(false);
   const [showTechnicalDetails, setShowTechnicalDetails] = useState(false);
+  const [isSandboxMode, setIsSandboxMode] = useState(false);
+  const [sandboxAimRad, setSandboxAimRad] = useState<number>(0);
+  const [sandboxSpin, setSandboxSpin] = useState<LocalSpinInput>({ horizontal: 0, vertical: 0 });
+  const [sandboxSpeed, setSandboxSpeed] = useState<number>(2850);
 
   useFocusEffect(
     useCallback(() => {
@@ -110,6 +123,116 @@ export default function ResultDetailScreen() {
     };
   }, [dispatch, id, resolvedResult]);
 
+  const activeIndex = Math.min(
+    analysisState.selectedCandidateIndex,
+    Math.max(0, (resolvedResult?.candidates.length ?? 1) - 1)
+  );
+  const activeCandidate = resolvedResult?.candidates[activeIndex] ?? null;
+
+  const seedSandboxFromCurrent = useCallback(() => {
+    if (activeCandidate) {
+      setSandboxAimRad(activeCandidate.aimAngle);
+      setSandboxSpin({
+        horizontal: activeCandidate.spin.horizontal,
+        vertical: activeCandidate.spin.vertical,
+      });
+      const speedSeed =
+        activeCandidate.speedLevel === "low"
+          ? 1850
+          : activeCandidate.speedLevel === "medium"
+            ? 2850
+            : 3850;
+      setSandboxSpeed(speedSeed);
+      return;
+    }
+    const cueBall = editor.balls.find((b) => b.id === editor.cueBallId);
+    const targetBall = editor.balls.find((b) => b.id === editor.targetBallId);
+    if (cueBall && targetBall) {
+      setSandboxAimRad(
+        Math.atan2(targetBall.position.y - cueBall.position.y, targetBall.position.x - cueBall.position.x)
+      );
+    }
+    setSandboxSpin({ horizontal: 0, vertical: 0 });
+    setSandboxSpeed(2850);
+  }, [activeCandidate, editor.balls, editor.cueBallId, editor.targetBallId]);
+
+  const sandboxSim = useMemo(() => {
+    if (!isSandboxMode || !resolvedResult || !editor.cueBallId || !editor.targetBallId) {
+      return null;
+    }
+    return simulateShotLocal({
+      table: editor.table,
+      balls: editor.balls,
+      cueBallId: editor.cueBallId,
+      targetBallId: editor.targetBallId,
+      targetPocketId: resolvedResult.targetPocketId,
+      aimAngleRad: sandboxAimRad,
+      initialSpeedMmS: sandboxSpeed,
+      spin: sandboxSpin,
+    });
+  }, [
+    isSandboxMode,
+    resolvedResult,
+    editor.table,
+    editor.balls,
+    editor.cueBallId,
+    editor.targetBallId,
+    sandboxAimRad,
+    sandboxSpeed,
+    sandboxSpin,
+  ]);
+
+  const analysisForCoach: ShotAnalysisResponseApi | null = useMemo(() => {
+    if (!resolvedResult) return null;
+    if (!isSandboxMode || !sandboxSim) return resolvedResult;
+
+    const tip = spinToTipContact(sandboxSpin);
+    const speedInfo = describeLocalSpeedVi(sandboxSpeed);
+    const spinText = describeLocalSpinVi(sandboxSpin);
+    const aimDeg = Number((((sandboxAimRad * 180) / Math.PI + 360) % 360).toFixed(1));
+    const railCount = sandboxSim.railContactPoints.length;
+    const customCandidate: ShotCandidateApi = {
+      id: "sandbox_custom_shot",
+      category: "overall",
+      categoryTitle: "Đường tự chọn (Sandbox)",
+      aimAngle: sandboxAimRad,
+      aimAngleDegrees: aimDeg,
+      ghostBallPosition: resolvedResult.geometryDerived.ghostBallPosition,
+      cueContactPoint: { horizontal: tip.horizontal, vertical: tip.vertical },
+      speedLevel: speedInfo.level,
+      speedLabel: speedInfo.label,
+      spin: { horizontal: sandboxSpin.horizontal, vertical: sandboxSpin.vertical },
+      spinLabel: spinText,
+      cueTrajectory: [...sandboxSim.cueTrajectory],
+      objectTrajectory: [...sandboxSim.objectTrajectory],
+      landingPosition: sandboxSim.landingPosition,
+      pocketSuccessScore: sandboxSim.targetPocketedInGoal ? 0.85 : sandboxSim.status === "clean_hit" ? 0.45 : 0.1,
+      positionScore: 0.5,
+      safetyScore: sandboxSim.cueScratched || sandboxSim.unintendedBallCollisions > 0 ? 0.15 : 0.6,
+      riskScore: sandboxSim.cueScratched || sandboxSim.unintendedBallCollisions > 0 ? 0.85 : 0.4,
+      robustnessScore: 0.5,
+      overallScore: sandboxSim.targetPocketedInGoal ? 0.75 : 0.35,
+      difficultyLabel: railCount >= 2 ? "Khó" : railCount === 1 ? "Trung bình" : "Dễ",
+      confidence: 0.6,
+      cushionContacts: sandboxSim.cueCushionContacts,
+      shotType: railCount === 0 ? "direct" : railCount === 1 ? "kick_1" : railCount === 2 ? "kick_2" : railCount === 3 ? "kick_3" : "kick_4",
+      shotTypeLabel: railCount === 0 ? "Đường tự thử (Thẳng)" : `Đường tự thử (${railCount} băng)`,
+      railContactPoints: [...sandboxSim.railContactPoints],
+      thicknessLabel: "Tự ngắm trực tiếp",
+      tangentLine: [],
+      explanation: `Người chơi đang tự ngắm hướng ${aimDeg}°, lực ${speedInfo.label}, ${spinText}. Kết quả mô phỏng tức thì: ${sandboxSim.statusLabelVi}`,
+      warnings:
+        sandboxSim.status === "foul_obstacle" || sandboxSim.status === "foul_scratch"
+          ? [sandboxSim.statusLabelVi]
+          : [],
+    };
+    return {
+      ...resolvedResult,
+      status: "completed",
+      candidates: [customCandidate, ...resolvedResult.candidates],
+    };
+  }, [isSandboxMode, resolvedResult, sandboxSim, sandboxAimRad, sandboxSpeed, sandboxSpin]);
+
   if (loadingRemote) {
     return (
       <SafeAreaView style={styles.centerScreen}>
@@ -138,31 +261,39 @@ export default function ResultDetailScreen() {
     );
   }
 
-  const activeIndex = Math.min(
-    analysisState.selectedCandidateIndex,
-    Math.max(0, resolvedResult.candidates.length - 1)
-  );
-  const activeCandidate = resolvedResult.candidates[activeIndex] ?? null;
-
-  // Show ONLY the single selected option's trajectory on the table (clean, zero visual clutter)
-  const trajectoryOverlay: TrajectoryOverlayData | undefined = activeCandidate
-    ? {
-        cueTrajectory: activeCandidate.cueTrajectory,
-        objectTrajectory: activeCandidate.objectTrajectory,
-        ghostBallPosition: activeCandidate.ghostBallPosition,
-        ...(activeCandidate.railContactPoints && activeCandidate.railContactPoints.length > 0
-          ? { railContactPoints: activeCandidate.railContactPoints }
-          : {}),
-        ...(activeCandidate.tangentLine && activeCandidate.tangentLine.length >= 2
-          ? { tangentLine: activeCandidate.tangentLine }
-          : {}),
-        ...(activeCandidate.warnings.some((w) => w.includes("chạm thêm") || w.includes("sát miệng lỗ"))
-          ? { collisionWarningPoint: activeCandidate.landingPosition }
-          : {}),
-      }
-    : {
-        ghostBallPosition: resolvedResult.geometryDerived.ghostBallPosition,
-      };
+  // Show ONLY the single selected option's trajectory (or real-time Sandbox simulation!)
+  const trajectoryOverlay: TrajectoryOverlayData | undefined =
+    isSandboxMode && sandboxSim
+      ? {
+          cueTrajectory: sandboxSim.cueTrajectory,
+          objectTrajectory: sandboxSim.objectTrajectory,
+          ...(sandboxSim.railContactPoints.length > 0
+            ? { railContactPoints: sandboxSim.railContactPoints }
+            : {}),
+          ...(sandboxSim.collisionWarningPoint
+            ? { collisionWarningPoint: sandboxSim.collisionWarningPoint }
+            : {}),
+        }
+      : activeCandidate
+        ? {
+            cueTrajectory: activeCandidate.cueTrajectory,
+            objectTrajectory: activeCandidate.objectTrajectory,
+            ghostBallPosition: activeCandidate.ghostBallPosition,
+            ...(activeCandidate.railContactPoints && activeCandidate.railContactPoints.length > 0
+              ? { railContactPoints: activeCandidate.railContactPoints }
+              : {}),
+            ...(activeCandidate.tangentLine && activeCandidate.tangentLine.length >= 2
+              ? { tangentLine: activeCandidate.tangentLine }
+              : {}),
+            ...(activeCandidate.warnings.some(
+              (w) => w.includes("chạm thêm") || w.includes("sát miệng lỗ")
+            )
+              ? { collisionWarningPoint: activeCandidate.landingPosition }
+              : {}),
+          }
+        : {
+            ghostBallPosition: resolvedResult.geometryDerived.ghostBallPosition,
+          };
 
   const pocketLabel =
     POCKET_LABELS_VI[resolvedResult.targetPocketId] ?? resolvedResult.targetPocketId;
@@ -174,13 +305,40 @@ export default function ResultDetailScreen() {
         {/* Compact Header */}
         <View style={styles.headerRow}>
           <View style={styles.headerText}>
-            <Text style={styles.title}>Đường đánh đề xuất</Text>
+            <Text style={styles.title}>
+              {isSandboxMode ? "Tự thử hướng & phê trực tiếp" : "Đường đánh đề xuất"}
+            </Text>
             <Text style={styles.subtitle}>
               Lỗ đích: {pocketLabel}
-              {activeCandidate ? ` • ${activeCandidate.shotTypeLabel}` : ""}
+              {isSandboxMode
+                ? " • Mô phỏng thực tế 2D"
+                : activeCandidate
+                  ? ` • ${activeCandidate.shotTypeLabel}`
+                  : ""}
             </Text>
           </View>
-          {activeCandidate ? (
+          {isSandboxMode && sandboxSim ? (
+            <StatusBadge
+              label={
+                sandboxSim.status === "potted_goal"
+                  ? "Vào lỗ!"
+                  : sandboxSim.status === "clean_hit"
+                    ? "Chạm B"
+                    : sandboxSim.status === "foul_obstacle" || sandboxSim.status === "foul_scratch"
+                      ? "Phạm lỗi"
+                      : "Tự ngắm"
+              }
+              tone={
+                sandboxSim.status === "potted_goal" || sandboxSim.status === "potted_other"
+                  ? "neon"
+                  : sandboxSim.status === "clean_hit"
+                    ? "warning"
+                    : sandboxSim.status === "foul_obstacle" || sandboxSim.status === "foul_scratch"
+                      ? "error"
+                      : "info"
+              }
+            />
+          ) : activeCandidate ? (
             <StatusBadge
               label={`Độ khó: ${activeCandidate.difficultyLabel}`}
               tone={difficultyTone(activeCandidate.difficultyLabel)}
@@ -190,7 +348,7 @@ export default function ResultDetailScreen() {
           )}
         </View>
 
-        {/* 1. Single-Path PoolTableCanvas (cleanly renders ONLY the selected option) */}
+        {/* 1. Single-Path PoolTableCanvas (switches seamlessly to interactive aim-shot in Sandbox mode) */}
         <PoolTableCanvas
           table={editor.table}
           balls={editor.balls}
@@ -199,7 +357,9 @@ export default function ResultDetailScreen() {
           targetPocketId={resolvedResult.targetPocketId}
           positionGoal={resolvedResult.positionGoal ?? editor.positionGoal}
           trajectories={trajectoryOverlay}
-          interactionMode="readonly"
+          interactionMode={isSandboxMode ? "aim-shot" : "readonly"}
+          aimAngleRad={isSandboxMode ? sandboxAimRad : null}
+          onChangeAimAngle={setSandboxAimRad}
           isActive={isScreenFocused}
         />
 
@@ -223,52 +383,89 @@ export default function ResultDetailScreen() {
           </View>
         </View>
 
-        {/* 2. Quick Option Selector Tabs RIGHT BELOW THE TABLE (only shows exact valid count: 1, 2, or 3) */}
-        {resolvedResult.status === "completed" && resolvedResult.candidates.length > 1 ? (
-          <View style={styles.selectorBar}>
-            {resolvedResult.candidates.map((cand, idx) => {
-              const selected = idx === activeIndex;
-              return (
-                <Pressable
-                  key={cand.id}
-                  testID={`option-tab-${idx}`}
-                  onPress={() => dispatch(selectCandidateIndex(idx))}
-                  style={[
-                    styles.selectorTab,
-                    selected ? styles.selectorTabActive : undefined,
-                  ]}
-                >
-                  <Text
+        {/* 2. Quick Option Selector Tabs RIGHT BELOW THE TABLE: PA 1..N + Live "Tự thử" Sandbox */}
+        <View style={styles.selectorBar}>
+          {resolvedResult.status === "completed"
+            ? resolvedResult.candidates.map((cand, idx) => {
+                const selected = !isSandboxMode && idx === activeIndex;
+                return (
+                  <Pressable
+                    key={cand.id}
+                    testID={`option-tab-${idx}`}
+                    onPress={() => {
+                      setIsSandboxMode(false);
+                      dispatch(selectCandidateIndex(idx));
+                    }}
                     style={[
-                      styles.selectorIndex,
-                      selected ? styles.selectorIndexActive : undefined,
+                      styles.selectorTab,
+                      selected ? styles.selectorTabActive : undefined,
                     ]}
                   >
-                    PA {idx + 1}
-                  </Text>
-                  <Text
-                    numberOfLines={1}
-                    style={[
-                      styles.selectorTitle,
-                      selected ? styles.selectorTitleActive : undefined,
-                    ]}
-                  >
-                    {SHORT_TAB_LABELS[cand.category] ?? cand.categoryTitle}
-                  </Text>
-                  <Text style={styles.selectorMeta}>
-                    {cand.shotType === "direct"
-                      ? "Thẳng"
-                      : cand.shotType === "bank_1"
-                        ? "Bank 1B"
-                        : cand.shotType === "kick_contact"
-                          ? `Chạm ${cand.railContactPoints?.length ?? 1}B`
-                          : `${cand.railContactPoints?.length ?? 1} băng`}
-                  </Text>
-                </Pressable>
-              );
-            })}
-          </View>
-        ) : null}
+                    <Text
+                      style={[
+                        styles.selectorIndex,
+                        selected ? styles.selectorIndexActive : undefined,
+                      ]}
+                    >
+                      PA {idx + 1}
+                    </Text>
+                    <Text
+                      numberOfLines={1}
+                      style={[
+                        styles.selectorTitle,
+                        selected ? styles.selectorTitleActive : undefined,
+                      ]}
+                    >
+                      {SHORT_TAB_LABELS[cand.category] ?? cand.categoryTitle}
+                    </Text>
+                    <Text style={styles.selectorMeta}>
+                      {cand.shotType === "direct"
+                        ? "Thẳng"
+                        : cand.shotType === "bank_1"
+                          ? "Bank 1B"
+                          : cand.shotType === "kick_contact"
+                            ? `Chạm ${cand.railContactPoints?.length ?? 1}B`
+                            : `${cand.railContactPoints?.length ?? 1} băng`}
+                    </Text>
+                  </Pressable>
+                );
+              })
+            : null}
+
+          {/* Interactive Live Sandbox Tab */}
+          <Pressable
+            testID="sandbox-mode-tab"
+            onPress={() => {
+              if (!isSandboxMode) {
+                seedSandboxFromCurrent();
+                setIsSandboxMode(true);
+              }
+            }}
+            style={[
+              styles.selectorTab,
+              isSandboxMode ? styles.selectorTabActive : undefined,
+            ]}
+          >
+            <Text
+              style={[
+                styles.selectorIndex,
+                isSandboxMode ? styles.selectorIndexActive : undefined,
+              ]}
+            >
+              Tự thử
+            </Text>
+            <Text
+              numberOfLines={1}
+              style={[
+                styles.selectorTitle,
+                isSandboxMode ? styles.selectorTitleActive : undefined,
+              ]}
+            >
+              Ngắm & Phê
+            </Text>
+            <Text style={styles.selectorMeta}>Trực tiếp</Text>
+          </Pressable>
+        </View>
       </View>
 
       {/* Scrollable Coaching Details Area */}
@@ -277,8 +474,21 @@ export default function ResultDetailScreen() {
         contentContainerStyle={styles.content}
         showsVerticalScrollIndicator={false}
       >
-        {resolvedResult.status === "completed" && activeCandidate ? (
-          /* 3. PRIMARY ACTIONABLE COACHING CARD AT TOP (Cue tip contact, aim, thickness, power, spin, C1-C3) */
+        {isSandboxMode && sandboxSim ? (
+          <SandboxControlCard
+            aimAngleRad={sandboxAimRad}
+            spin={sandboxSpin}
+            speedMmS={sandboxSpeed}
+            simulation={sandboxSim}
+            tableWidth={editor.table.width}
+            tableHeight={editor.table.height}
+            onChangeAimAngle={setSandboxAimRad}
+            onChangeSpin={setSandboxSpin}
+            onChangeSpeed={setSandboxSpeed}
+            onResetToBaseline={seedSandboxFromCurrent}
+          />
+        ) : resolvedResult.status === "completed" && activeCandidate ? (
+          /* 3. PRIMARY ACTIONABLE COACHING CARD AT TOP (Cue tip contact, aim, thickness, power, spin, C1-C4) */
           <ShotCandidateCard
             candidate={activeCandidate}
             index={activeIndex}
@@ -299,7 +509,7 @@ export default function ResultDetailScreen() {
               description={sanitizeInternalBallIds(
                 resolvedResult.geometryDerived.rejectionReason ??
                   resolvedResult.warnings[0] ??
-                  "Đường bi bị chắn hoặc góc quá mỏng. Hãy thử đổi lỗ đích khác hoặc chỉnh lại vị trí bi."
+                  "Đường bi bị chắn hoặc góc quá mỏng. Hãy thử đổi lỗ đích khác hoặc bấm tab Tự thử để tự kéo hướng đánh."
               )}
             />
             <AppButton
@@ -310,11 +520,13 @@ export default function ResultDetailScreen() {
           </View>
         )}
 
-        {/* 4. Interactive Gemini AI Coach Q&A grounded in Physics Engine results */}
-        <CoachChatCard
-          analysis={resolvedResult}
-          selectedCandidateIndex={activeIndex}
-        />
+        {/* 4. Interactive Gemini AI Coach Q&A grounded in Physics Engine (or active Sandbox shot!) */}
+        {analysisForCoach ? (
+          <CoachChatCard
+            analysis={analysisForCoach}
+            selectedCandidateIndex={isSandboxMode ? 0 : activeIndex}
+          />
+        ) : null}
 
         {/* 5. Collapsible Technical Details (Hidden by default so players focus on actionable coaching) */}
         <Pressable
