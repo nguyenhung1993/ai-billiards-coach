@@ -121,6 +121,7 @@ function PoolTableCanvasComponent({
   const [size, setSize] = useState({ width: 0, height: 0 });
   const [zoom, setZoom] = useState(1);
   const [pan, setPan] = useState({ x: 0, y: 0 });
+  const [isPanMode, setIsPanMode] = useState(false);
   const [canvasReady, setCanvasReady] = useState(false);
   const [mountGen, setMountGen] = useState(0);
 
@@ -170,6 +171,7 @@ function PoolTableCanvasComponent({
     viewport,
     zoom,
     pan,
+    isPanMode,
     interactionMode,
     onChangeAimAngle,
     onSelectBall,
@@ -186,6 +188,7 @@ function PoolTableCanvasComponent({
     viewport,
     zoom,
     pan,
+    isPanMode,
     interactionMode,
     onChangeAimAngle,
     onSelectBall,
@@ -230,8 +233,10 @@ function PoolTableCanvasComponent({
     } else if (target.kind === "pan") {
       const dx = currentPx.x - touchStartPxRef.current.x;
       const dy = currentPx.y - touchStartPxRef.current.y;
-      const maxPanX = vp.playWidthPx * 0.4;
-      const maxPanY = vp.playHeightPx * 0.4;
+      const fullW = vp.playWidthPx + vp.railThicknessPx * 2;
+      const fullH = vp.playHeightPx + vp.railThicknessPx * 2;
+      const maxPanX = Math.max(0, (fullW - vp.canvasWidth) * 0.5 + 16);
+      const maxPanY = Math.max(0, (fullH - vp.canvasHeight) * 0.5 + 16);
       const nextX = Math.max(-maxPanX, Math.min(maxPanX, target.startPanX + dx));
       const nextY = Math.max(-maxPanY, Math.min(maxPanY, target.startPanY + dy));
       setPan({ x: nextX, y: nextY });
@@ -241,8 +246,11 @@ function PoolTableCanvasComponent({
   const panResponder = useMemo(
     () =>
       PanResponder.create({
-        onStartShouldSetPanResponder: () => latestRef.current.interactionMode !== "readonly",
-        onMoveShouldSetPanResponder: () => latestRef.current.interactionMode !== "readonly",
+        onStartShouldSetPanResponder: () =>
+          latestRef.current.interactionMode !== "readonly" || latestRef.current.zoom > 1.01,
+        onMoveShouldSetPanResponder: () =>
+          latestRef.current.interactionMode !== "readonly" || latestRef.current.zoom > 1.01,
+        onPanResponderTerminationRequest: () => false,
         onPanResponderGrant: (evt) => {
           const {
             table: currTable,
@@ -252,6 +260,7 @@ function PoolTableCanvasComponent({
             viewport: vp,
             zoom: currZoom,
             pan: currPan,
+            isPanMode: currPanMode,
             interactionMode: mode,
             onChangeAimAngle: changeAimCb,
             onSelectBall: selectBallCb,
@@ -265,6 +274,21 @@ function PoolTableCanvasComponent({
             y: evt.nativeEvent.locationY,
           };
           touchStartPxRef.current = touchPx;
+
+          // When zoomed in during readonly mode (or explicit Pan mode), dragging pans the zoomed table
+          if (currZoom > 1.01 && (mode === "readonly" || currPanMode)) {
+            dragTargetRef.current = {
+              kind: "pan",
+              startPanX: currPan.x,
+              startPanY: currPan.y,
+            };
+            return;
+          }
+
+          if (mode === "readonly") {
+            dragTargetRef.current = { kind: "none" };
+            return;
+          }
 
           if (mode === "aim-shot") {
             const cueBall = currBalls.find((b) => b.id === currCueId) ?? currBalls.find((b) => b.type === "cue");
@@ -360,6 +384,22 @@ function PoolTableCanvasComponent({
       const next = Math.max(1, Number((prev - 0.4).toFixed(2)));
       if (next <= 1.01) {
         setPan({ x: 0, y: 0 });
+        setIsPanMode(false);
+      } else {
+        const nextVp = computeTableViewport({
+          canvasWidth: size.width,
+          canvasHeight: size.height,
+          table,
+          zoom: next,
+          panX: 0,
+          panY: 0,
+        });
+        const maxPanX = Math.max(0, (nextVp.playWidthPx + nextVp.railThicknessPx * 2 - size.width) * 0.5 + 16);
+        const maxPanY = Math.max(0, (nextVp.playHeightPx + nextVp.railThicknessPx * 2 - size.height) * 0.5 + 16);
+        setPan((cur) => ({
+          x: Math.max(-maxPanX, Math.min(maxPanX, cur.x)),
+          y: Math.max(-maxPanY, Math.min(maxPanY, cur.y)),
+        }));
       }
       return next;
     });
@@ -368,6 +408,7 @@ function PoolTableCanvasComponent({
   const handleResetView = () => {
     setZoom(1);
     setPan({ x: 0, y: 0 });
+    setIsPanMode(false);
   };
 
   const lowConfSet = useMemo(() => new Set(lowConfidenceIds), [lowConfidenceIds]);
@@ -473,13 +514,15 @@ function PoolTableCanvasComponent({
   }, [viewport.playOriginX, viewport.playOriginY, viewport.playWidthPx, viewport.playHeightPx, rail]);
 
   const toolbarHint =
-    interactionMode === "aim-shot"
-      ? "Chạm & kéo trên bàn để xoay hướng bi A"
-      : interactionMode === "place-goal"
-        ? "Chạm trên bàn để đặt vùng điều bi"
-        : zoom > 1.01
-          ? "Đang phóng to • Bấm tỷ lệ để về 1.0×"
-          : "Tỷ lệ 1:1 chuẩn WPA (18 nút băng)";
+    zoom > 1.01 && (interactionMode === "readonly" || isPanMode)
+      ? "Kéo trực tiếp trên bàn để xem mọi góc"
+      : interactionMode === "aim-shot"
+        ? "Chạm & kéo trên bàn để xoay hướng bi A"
+        : interactionMode === "place-goal"
+          ? "Chạm trên bàn để đặt vùng điều bi"
+          : zoom > 1.01
+            ? "Đang phóng to • Bấm Kéo bàn hoặc kéo vùng trống"
+            : "Tỷ lệ 1:1 chuẩn WPA (18 nút băng)";
 
   return (
     <View style={styles.outerStack}>
@@ -935,16 +978,37 @@ function PoolTableCanvasComponent({
         <Text numberOfLines={1} style={styles.toolbarHint}>
           {toolbarHint}
         </Text>
-        <View style={styles.zoomControls}>
-          <Pressable testID="zoom-out-btn" style={styles.zoomBtn} onPress={handleZoomOut}>
-            <Text style={styles.zoomBtnText}>−</Text>
-          </Pressable>
-          <Pressable testID="zoom-reset-btn" style={styles.zoomValueBtn} onPress={handleResetView}>
-            <Text style={styles.zoomValueText}>{zoom.toFixed(1)}×</Text>
-          </Pressable>
-          <Pressable testID="zoom-in-btn" style={styles.zoomBtn} onPress={handleZoomIn}>
-            <Text style={styles.zoomBtnText}>+</Text>
-          </Pressable>
+        <View style={styles.toolbarRight}>
+          {zoom > 1.01 && interactionMode !== "readonly" ? (
+            <Pressable
+              testID="toggle-pan-mode-btn"
+              onPress={() => setIsPanMode((prev) => !prev)}
+              style={[
+                styles.panModeBtn,
+                isPanMode ? styles.panModeBtnActive : undefined,
+              ]}
+            >
+              <Text
+                style={[
+                  styles.panModeBtnText,
+                  isPanMode ? styles.panModeBtnTextActive : undefined,
+                ]}
+              >
+                {isPanMode ? "Đang kéo bàn" : "Kéo bàn"}
+              </Text>
+            </Pressable>
+          ) : null}
+          <View style={styles.zoomControls}>
+            <Pressable testID="zoom-out-btn" style={styles.zoomBtn} onPress={handleZoomOut}>
+              <Text style={styles.zoomBtnText}>−</Text>
+            </Pressable>
+            <Pressable testID="zoom-reset-btn" style={styles.zoomValueBtn} onPress={handleResetView}>
+              <Text style={styles.zoomValueText}>{zoom.toFixed(1)}×</Text>
+            </Pressable>
+            <Pressable testID="zoom-in-btn" style={styles.zoomBtn} onPress={handleZoomIn}>
+              <Text style={styles.zoomBtnText}>+</Text>
+            </Pressable>
+          </View>
         </View>
       </View>
     </View>
@@ -1043,6 +1107,33 @@ const styles = StyleSheet.create({
     fontSize: 10.5,
     fontWeight: "600",
     color: THEME.colors.textMuted,
+  },
+  toolbarRight: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 6,
+  },
+  panModeBtn: {
+    paddingHorizontal: 8,
+    height: 26,
+    borderRadius: THEME.radius.full,
+    borderWidth: 1,
+    borderColor: THEME.colors.borderStrong,
+    backgroundColor: THEME.colors.bgSurface,
+    alignItems: "center",
+    justifyContent: "center",
+  },
+  panModeBtnActive: {
+    borderColor: THEME.colors.neonGreen,
+    backgroundColor: "rgba(34, 255, 136, 0.16)",
+  },
+  panModeBtnText: {
+    fontSize: 10.5,
+    fontWeight: "700",
+    color: THEME.colors.textSecondary,
+  },
+  panModeBtnTextActive: {
+    color: THEME.colors.neonGreen,
   },
   zoomControls: {
     flexDirection: "row",
