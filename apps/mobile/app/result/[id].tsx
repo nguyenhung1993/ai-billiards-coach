@@ -42,6 +42,12 @@ function difficultyTone(label: ShotCandidateApi["difficultyLabel"]): BadgeTone {
   return "error";
 }
 
+function sanitizeInternalBallIds(text: string): string {
+  return text
+    .replace(/\(ball_\d+_(\d+)\)/g, "(bi số $1)")
+    .replace(/ball_\d+_(\d+)/g, "bi số $1");
+}
+
 export default function ResultDetailScreen() {
   const router = useRouter();
   const dispatch = useAppDispatch();
@@ -54,6 +60,7 @@ export default function ResultDetailScreen() {
   const [loadingRemote, setLoadingRemote] = useState(false);
   const [remoteError, setRemoteError] = useState<string | null>(null);
   const [isScreenFocused, setIsScreenFocused] = useState(false);
+  const [showTechnicalDetails, setShowTechnicalDetails] = useState(false);
 
   useFocusEffect(
     useCallback(() => {
@@ -289,11 +296,11 @@ export default function ResultDetailScreen() {
               testID="no-valid-shot-banner"
               severity="error"
               title="Không có cú đánh hợp lệ cho lựa chọn này"
-              description={
+              description={sanitizeInternalBallIds(
                 resolvedResult.geometryDerived.rejectionReason ??
-                resolvedResult.warnings[0] ??
-                "Đường bi bị chắn hoặc góc quá mỏng. Hãy thử đổi lỗ đích khác hoặc chỉnh lại vị trí bi."
-              }
+                  resolvedResult.warnings[0] ??
+                  "Đường bi bị chắn hoặc góc quá mỏng. Hãy thử đổi lỗ đích khác hoặc chỉnh lại vị trí bi."
+              )}
             />
             <AppButton
               label="Chọn lại lỗ đích hoặc chỉnh bi"
@@ -309,53 +316,71 @@ export default function ResultDetailScreen() {
           selectedCandidateIndex={activeIndex}
         />
 
-        {/* 5. Secondary Technical Info (Pushed cleanly below the primary coaching card) */}
-        {resolvedResult.status === "completed" && resolvedResult.warnings.length > 0 ? (
-          <FeedbackBanner
-            severity="info"
-            title="Chế độ tự động giải đường băng"
-            description={resolvedResult.warnings[0]}
-          />
+        {/* 5. Collapsible Technical Details (Hidden by default so players focus on actionable coaching) */}
+        <Pressable
+          testID="toggle-technical-details-btn"
+          onPress={() => setShowTechnicalDetails((prev) => !prev)}
+          style={styles.techToggleBtn}
+        >
+          <Text style={styles.techToggleText}>
+            {showTechnicalDetails
+              ? "Thu gọn chi tiết kỹ thuật ▴"
+              : `Xem chi tiết kỹ thuật (${resolvedResult.metadata.evaluatedCandidateCount} phương án đã quét) ▾`}
+          </Text>
+        </Pressable>
+
+        {showTechnicalDetails ? (
+          <View style={styles.techDetailsWrap}>
+            {resolvedResult.status === "completed" && resolvedResult.warnings.length > 0 ? (
+              <FeedbackBanner
+                severity="info"
+                title="Chế độ tự động giải đường băng"
+                description={sanitizeInternalBallIds(resolvedResult.warnings[0] ?? "")}
+              />
+            ) : null}
+
+            <SurfaceCard tone="default" style={styles.geoCard}>
+              <Text style={styles.geoTitle}>Thông số hình học tham khảo (mm)</Text>
+              <View style={styles.geoGrid}>
+                <View style={styles.geoItem}>
+                  <Text style={styles.geoLabel}>Tâm Ghost Ball</Text>
+                  <Text style={styles.geoValue}>
+                    ({(activeCandidate?.ghostBallPosition ?? resolvedResult.geometryDerived.ghostBallPosition).x.toFixed(0)},{" "}
+                    {(activeCandidate?.ghostBallPosition ?? resolvedResult.geometryDerived.ghostBallPosition).y.toFixed(0)}) mm
+                  </Text>
+                </View>
+                <View style={styles.geoItem}>
+                  <Text style={styles.geoLabel}>Góc cắt thẳng gốc</Text>
+                  <Text style={styles.geoValue}>
+                    {resolvedResult.geometryDerived.cutAngleDegrees.toFixed(1)}°
+                  </Text>
+                </View>
+                <View style={styles.geoItem}>
+                  <Text style={styles.geoLabel}>Bi A → Ghost</Text>
+                  <Text style={styles.geoValue}>
+                    {resolvedResult.geometryDerived.cueToGhostDistanceMm.toFixed(0)} mm
+                  </Text>
+                </View>
+                <View style={styles.geoItem}>
+                  <Text style={styles.geoLabel}>Bi B → Lỗ</Text>
+                  <Text style={styles.geoValue}>
+                    {resolvedResult.geometryDerived.targetToPocketDistanceMm.toFixed(0)} mm
+                  </Text>
+                </View>
+              </View>
+            </SurfaceCard>
+
+            <FeedbackBanner
+              severity="info"
+              title="Lưu ý minh bạch mô phỏng"
+              description={`${resolvedResult.metadata.probabilityCalibrationNote} ${resolvedResult.metadata.assumptionsNote}`}
+            />
+          </View>
         ) : null}
 
-        <SurfaceCard tone="default" style={styles.geoCard}>
-          <Text style={styles.geoTitle}>
-            Thông số tham khảo hình học & mô phỏng ({resolvedResult.metadata.evaluatedCandidateCount} phương án đã quét)
-          </Text>
-          <View style={styles.geoGrid}>
-            <View style={styles.geoItem}>
-              <Text style={styles.geoLabel}>Tâm Ghost Ball</Text>
-              <Text style={styles.geoValue}>
-                ({(activeCandidate?.ghostBallPosition ?? resolvedResult.geometryDerived.ghostBallPosition).x.toFixed(0)},{" "}
-                {(activeCandidate?.ghostBallPosition ?? resolvedResult.geometryDerived.ghostBallPosition).y.toFixed(0)}) mm
-              </Text>
-            </View>
-            <View style={styles.geoItem}>
-              <Text style={styles.geoLabel}>Góc cắt thẳng gốc</Text>
-              <Text style={styles.geoValue}>
-                {resolvedResult.geometryDerived.cutAngleDegrees.toFixed(1)}°
-              </Text>
-            </View>
-            <View style={styles.geoItem}>
-              <Text style={styles.geoLabel}>Bi A → Ghost</Text>
-              <Text style={styles.geoValue}>
-                {resolvedResult.geometryDerived.cueToGhostDistanceMm.toFixed(0)} mm
-              </Text>
-            </View>
-            <View style={styles.geoItem}>
-              <Text style={styles.geoLabel}>Bi B → Lỗ</Text>
-              <Text style={styles.geoValue}>
-                {resolvedResult.geometryDerived.targetToPocketDistanceMm.toFixed(0)} mm
-              </Text>
-            </View>
-          </View>
-        </SurfaceCard>
-
-        <FeedbackBanner
-          severity="info"
-          title="Lưu ý minh bạch mô phỏng"
-          description={`${resolvedResult.metadata.probabilityCalibrationNote} ${resolvedResult.metadata.assumptionsNote}`}
-        />
+        <Text style={styles.compactDisclaimer}>
+          Ước lượng từ mô phỏng vật lý 2D — có thể chênh nhẹ tùy mặt nỉ và độ nảy băng thực tế.
+        </Text>
 
         <View style={styles.footerActions}>
           <AppButton
@@ -494,6 +519,30 @@ const styles = StyleSheet.create({
   },
   geoCard: {
     gap: THEME.spacing.sm,
+  },
+  techToggleBtn: {
+    alignItems: "center",
+    justifyContent: "center",
+    paddingVertical: 10,
+    borderRadius: THEME.radius.md,
+    borderWidth: 1,
+    borderColor: THEME.colors.borderSubtle,
+    backgroundColor: THEME.colors.bgSurface,
+  },
+  techToggleText: {
+    color: THEME.colors.textSecondary,
+    fontSize: 12,
+    fontWeight: "600",
+  },
+  techDetailsWrap: {
+    gap: THEME.spacing.sm,
+  },
+  compactDisclaimer: {
+    color: THEME.colors.textMuted,
+    fontSize: 11,
+    lineHeight: 16,
+    textAlign: "center",
+    paddingHorizontal: THEME.spacing.sm,
   },
   geoTitle: {
     fontSize: 12,
