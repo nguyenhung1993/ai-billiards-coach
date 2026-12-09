@@ -336,3 +336,56 @@ def test_english_sidespin_unlocks_additional_kick_route_around_obstacles() -> No
     assert any(abs(c.spin.horizontal) >= 0.25 for c in result.candidates)
     for cand in result.candidates:
         assert not any("chạm thêm bi khác" in w for w in cand.warnings)
+
+
+def test_corner_bottom_rail_kick_contact_bypasses_middle_pocket_with_english_or_sweep() -> None:
+    """
+    Reproduces the user's simple 3-ball layout where A is near bottom-left, ball 3 blocks
+    the direct line, and B is tucked near bottom-right (ghost ball outside right rail for
+    bottom-middle pocket). The ideal 0-spin 1-rail mirror hits the top-middle pocket mouth,
+    so the solver MUST find clean 1-rail English kicks (avoiding the side pocket) AND still
+    find a valid physics-verified escape even when spin is disabled.
+    """
+    table = _table_9ft()
+    r = table.ball_radius
+    balls = [
+        PhysicsBall("cue", "cue", Vec2(100.0, 1238.0), r),
+        PhysicsBall("b3", "solid", Vec2(430.0, 1210.0), r),
+        PhysicsBall("target", "solid", Vec2(2475.0, 1238.0), r),
+    ]
+
+    with_spin = analyze_shot_position_play(
+        table=table,
+        balls=balls,
+        cue_ball_id="cue",
+        target_ball_id="target",
+        target_pocket_id="bottom-middle",
+        constraints=ShotConstraintsSpec(
+            allow_cushion=True,
+            allow_spin=True,
+            allow_indirect_shots=True,
+            max_indirect_rails=4,
+            max_options=3,
+        ),
+    )
+    assert with_spin.ghost_ball.is_valid is False
+    assert len(with_spin.candidates) >= 1
+    assert all(len(c.rail_contact_points) >= 1 for c in with_spin.candidates)
+    assert any(abs(c.spin.horizontal) >= 0.25 for c in with_spin.candidates)
+
+    no_spin = analyze_shot_position_play(
+        table=table,
+        balls=balls,
+        cue_ball_id="cue",
+        target_ball_id="target",
+        target_pocket_id="bottom-middle",
+        constraints=ShotConstraintsSpec(
+            allow_cushion=True,
+            allow_spin=False,
+            allow_indirect_shots=True,
+            max_indirect_rails=4,
+            max_options=3,
+        ),
+    )
+    assert len(no_spin.candidates) >= 1
+    assert all(c.spin.horizontal == 0.0 for c in no_spin.candidates)

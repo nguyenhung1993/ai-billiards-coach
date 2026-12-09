@@ -677,3 +677,77 @@ def solve_english_kick_plans(
     # Prefer moderate English & cleaner cut angles first
     plans.sort(key=lambda p: (abs(p.preferred_horizontal_spin), p.cut_angle_rad, p.total_path_length_mm))
     return plans
+
+
+def solve_english_kick_contact_plans(
+    table: PhysicsTable,
+    balls: Sequence[PhysicsBall],
+    cue_ball: PhysicsBall,
+    target_ball: PhysicsBall,
+) -> list[RailShotPlan]:
+    """
+    Solve 1-rail English-assisted (Running / Reverse English) Kick-to-Hit plans:
+        Cue Ball A -> C1 (shifted away from pocket mouths / obstacles) -> Target Ball B.
+    Essential when the natural zero-spin mirror point C1 falls directly inside a side/corner
+    pocket mouth (e.g. A near bottom-left, B near bottom-right -> mirror point hits top-middle pocket!).
+    """
+    other_balls = [b for b in balls if b.id not in (cue_ball.id, target_ball.id)]
+    min_x, max_x, min_y, max_y = _rail_bounds(table, cue_ball.radius)
+    plans: list[RailShotPlan] = []
+
+    for rail in ALL_RAILS:
+        steps = 15
+        for k in range(1, steps):
+            frac = k / float(steps)
+            if rail == "top":
+                c1 = Vec2(min_x + (max_x - min_x) * frac, min_y)
+            elif rail == "bottom":
+                c1 = Vec2(min_x + (max_x - min_x) * frac, max_y)
+            elif rail == "left":
+                c1 = Vec2(min_x, min_y + (max_y - min_y) * frac)
+            else:
+                c1 = Vec2(max_x, min_y + (max_y - min_y) * frac)
+
+            if _is_in_pocket_mouth(c1, table):
+                continue
+
+            leg1 = vec_sub(c1, cue_ball.position)
+            leg2 = vec_sub(target_ball.position, c1)
+            d1 = math.hypot(leg1.x, leg1.y)
+            d2 = math.hypot(leg2.x, leg2.y)
+            if d1 < cue_ball.radius * 2.0 or d2 < cue_ball.radius * 2.0:
+                continue
+
+            in_dir = vec_normalize(leg1)
+            out_dir = vec_normalize(leg2)
+
+            spin_h = _compute_required_english_for_rail(rail, in_dir, out_dir)
+            if spin_h is None:
+                continue
+
+            if _segment_is_obstructed(cue_ball.position, c1, cue_ball.radius, other_balls):
+                continue
+            if _segment_is_obstructed(c1, target_ball.position, cue_ball.radius, other_balls):
+                continue
+
+            contact_ghost = vec_sub(
+                target_ball.position,
+                vec_scale(out_dir, cue_ball.radius + target_ball.radius),
+            )
+            plans.append(
+                RailShotPlan(
+                    shot_type="kick_contact",
+                    rails=(rail,),
+                    aim_angle_rad=vector_angle_rad(in_dir),
+                    ghost_ball_position=contact_ghost,
+                    rail_contact_points=(Vec2(round(c1.x, 2), round(c1.y, 2)),),
+                    cut_angle_rad=0.0,
+                    object_direction=out_dir,
+                    total_path_length_mm=round(d1 + d2, 1),
+                    preferred_horizontal_spin=spin_h,
+                )
+            )
+
+    # Prefer natural-feeling moderate English and shorter travel distance first
+    plans.sort(key=lambda p: (abs(p.preferred_horizontal_spin), p.total_path_length_mm))
+    return plans

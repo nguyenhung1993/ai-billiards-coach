@@ -11,11 +11,19 @@ from app.physics.geometry.rail_solver import (
     classify_ball_thickness_vi,
     compute_tangent_line_segment,
     solve_bank_shot_plans,
+    solve_english_kick_contact_plans,
     solve_english_kick_plans,
     solve_kick_contact_plans,
     solve_kick_shot_plans,
 )
-from app.physics.geometry.vector import validate_table_and_balls, vec_distance
+from app.physics.geometry.vector import (
+    validate_table_and_balls,
+    vec_distance,
+    vec_normalize,
+    vec_scale,
+    vec_sub,
+    vector_angle_rad,
+)
 from app.physics.models import (
     CandidateCategory,
     DifficultyLabel,
@@ -568,7 +576,7 @@ def _find_kick_contact_escape_candidates(
     evals = 0
     rail_count = len(plan.rails)
     if rail_count == 1:
-        speed_mm_s, speed_level = 2400.0, "medium"
+        speed_mm_s, speed_level = 2500.0, "medium"
     elif rail_count == 2:
         speed_mm_s, speed_level = 3400.0, "high"
     elif rail_count == 3:
@@ -576,9 +584,11 @@ def _find_kick_contact_escape_candidates(
     else:
         speed_mm_s, speed_level = 4850.0, "high"
 
+    base_spin = SpinInput(horizontal=plan.preferred_horizontal_spin, vertical=0.0)
+
     search_cfg = SimulationConfig(
         dt=max(config.dt * 2.0, 0.005),
-        max_duration_s=4.0 if rail_count <= 2 else 6.2,
+        max_duration_s=4.2 if rail_count <= 2 else 6.2,
         ball_restitution=config.ball_restitution,
         cushion_restitution=config.cushion_restitution,
         rolling_deceleration_mm_s2=config.rolling_deceleration_mm_s2,
@@ -590,8 +600,8 @@ def _find_kick_contact_escape_candidates(
     best_dist = float("inf")
     best_angle = plan.aim_angle_rad
 
-    for i in range(-11, 12):
-        cand_angle = plan.aim_angle_rad + i * 0.020
+    for i in range(-12, 13):
+        cand_angle = plan.aim_angle_rad + i * 0.015
         evals += 1
         out = simulate_shot(
             table=table,
@@ -601,7 +611,7 @@ def _find_kick_contact_escape_candidates(
             target_pocket_id=target_pocket.id,
             aim_angle_rad=cand_angle,
             initial_speed_mm_s=speed_mm_s,
-            spin=SpinInput(0.0, 0.0),
+            spin=base_spin,
             config=search_cfg,
         )
         if _is_clean_legal_shot(out, target_ball_id, require_pot=False):
@@ -619,9 +629,9 @@ def _find_kick_contact_escape_candidates(
             best_dist = d_cue
             best_angle = cand_angle
 
-    if hit_angle is None and best_dist < 220.0:
-        for i in range(-5, 6):
-            cand_angle = best_angle + i * 0.004
+    if hit_angle is None and best_dist < 240.0:
+        for i in range(-6, 7):
+            cand_angle = best_angle + i * 0.003
             evals += 1
             out = simulate_shot(
                 table=table,
@@ -631,7 +641,7 @@ def _find_kick_contact_escape_candidates(
                 target_pocket_id=target_pocket.id,
                 aim_angle_rad=cand_angle,
                 initial_speed_mm_s=speed_mm_s,
-                spin=SpinInput(0.0, 0.0),
+                spin=base_spin,
                 config=search_cfg,
             )
             if _is_clean_legal_shot(out, target_ball_id, require_pot=False):
@@ -650,16 +660,20 @@ def _find_kick_contact_escape_candidates(
         target_pocket_id=target_pocket.id,
         aim_angle_rad=hit_angle,
         initial_speed_mm_s=speed_mm_s,
-        spin=SpinInput(0.0, 0.0),
+        spin=base_spin,
         config=config,
     )
     if not _is_clean_legal_shot(out, target_ball_id, require_pot=False):
         return [], evals
 
+    actual_rails = out.cue_cushion_points or plan.rail_contact_points
+    effective_rail_count = max(1, len(actual_rails))
     # Legal snooker escape: credit contact score + position score
-    pocket_score = 0.72 if out.target_pocketed_in_goal else round(max(0.25, 0.55 - 0.1 * rail_count), 4)
+    pocket_score = (
+        0.72 if out.target_pocketed_in_goal else round(max(0.25, 0.58 - 0.09 * effective_rail_count), 4)
+    )
     position_score = _compute_position_score(out.cue_landing_position, goal)
-    risk_score = _compute_risk_score(0.0, SpinInput(0.0, 0.0), speed_mm_s, out, "kick_contact")
+    risk_score = _compute_risk_score(0.0, base_spin, speed_mm_s, out, "kick_contact")
     clearance_factor = min(1.0, out.min_cue_pocket_clearance_mm / 140.0)
     prelim_safety = _clamp01(0.6 * (1.0 - risk_score) + 0.4 * clearance_factor)
     prelim_overall = _clamp01(
@@ -676,10 +690,10 @@ def _find_kick_contact_escape_candidates(
             ghost_ball_position=plan.ghost_ball_position,
             cut_angle_rad=0.0,
             object_direction=plan.object_direction,
-            rail_contact_points=out.cue_cushion_points or plan.rail_contact_points,
+            rail_contact_points=actual_rails,
             speed_mm_s=speed_mm_s,
             speed_level=speed_level,
-            spin=SpinInput(0.0, 0.0),
+            spin=base_spin,
             outcome=out,
             pocket_score=pocket_score,
             position_score=position_score,
@@ -688,6 +702,169 @@ def _find_kick_contact_escape_candidates(
             preliminary_overall=prelim_overall,
         )
     ], evals
+
+
+def _sweep_physics_kick_contact_escape(
+    table: PhysicsTable,
+    balls: Sequence[PhysicsBall],
+    cue_ball: PhysicsBall,
+    target_ball: PhysicsBall,
+    target_pocket: PhysicsPocket,
+    goal: PositionGoalSpec,
+    score_weights: ScoringWeights,
+    allow_spin: bool,
+    max_options: int,
+    config: SimulationConfig,
+) -> tuple[list[_RawCandidateEval], int]:
+    """
+    Direct physics-grounded safety net when ideal e=1.0 mirror geometry misses valid
+    1–3 rail escapes near pockets or cushions (real e=0.78 cushion compression shifts C1/C2).
+    """
+    evals = 0
+    results: list[_RawCandidateEval] = []
+    used_routes: set[tuple[tuple[int, int], ...]] = set()
+    r = cue_ball.radius
+    min_x, max_x = r, table.width - r
+    min_y, max_y = r, table.height - r
+
+    # Sample aim targets around all 4 cushions (skipping pocket mouths)
+    aim_targets: list[Vec2] = []
+    for k in range(1, 12):
+        frac = k / 12.0
+        aim_targets.append(Vec2(min_x + (max_x - min_x) * frac, min_y))
+        aim_targets.append(Vec2(min_x + (max_x - min_x) * frac, max_y))
+    for k in range(1, 6):
+        frac = k / 6.0
+        aim_targets.append(Vec2(min_x, min_y + (max_y - min_y) * frac))
+        aim_targets.append(Vec2(max_x, min_y + (max_y - min_y) * frac))
+
+    cand_angles: list[float] = []
+    for pt in aim_targets:
+        if any(vec_distance(pt, pk.position) <= pk.radius * 1.1 for pk in table.pockets):
+            continue
+        if vec_distance(cue_ball.position, pt) < r * 2.5:
+            continue
+        cand_angles.append(vector_angle_rad(vec_sub(pt, cue_ball.position)))
+
+    spin_choices: tuple[float, ...] = (0.0, 0.55, -0.55) if allow_spin else (0.0,)
+    speed_mm_s, speed_level = 3250.0, "high"
+    search_cfg = SimulationConfig(
+        dt=max(config.dt * 2.0, 0.005),
+        max_duration_s=5.0,
+        ball_restitution=config.ball_restitution,
+        cushion_restitution=config.cushion_restitution,
+        rolling_deceleration_mm_s2=config.rolling_deceleration_mm_s2,
+        stop_speed_mm_s=55.0,
+        trajectory_sample_stride=10,
+    )
+
+    for h_spin in spin_choices:
+        spin = SpinInput(horizontal=h_spin, vertical=0.0)
+        best_near: list[tuple[float, float]] = []
+        for ang in cand_angles:
+            evals += 1
+            out = simulate_shot(
+                table=table,
+                balls=balls,
+                cue_ball_id=cue_ball.id,
+                target_ball_id=target_ball.id,
+                target_pocket_id=target_pocket.id,
+                aim_angle_rad=ang,
+                initial_speed_mm_s=speed_mm_s,
+                spin=spin,
+                config=search_cfg,
+            )
+            if _is_clean_legal_shot(out, target_ball.id, require_pot=False) and len(out.cue_cushion_points) >= 1:
+                best_near.append((0.0, ang))
+                continue
+            if out.cue_scratched or out.unintended_ball_collisions > 0 or len(out.cue_cushion_points) == 0:
+                continue
+            d_min = min((vec_distance(p, target_ball.position) for p in out.cue_trajectory), default=2000.0)
+            if d_min < 260.0:
+                best_near.append((d_min, ang))
+
+        best_near.sort(key=lambda item: item[0])
+        for d_near, base_ang in best_near[:4]:
+            offsets = (0.0,) if d_near == 0.0 else tuple(i * 0.008 for i in range(-6, 7))
+            for off in offsets:
+                test_ang = base_ang + off
+                evals += 1
+                out_fast = simulate_shot(
+                    table=table,
+                    balls=balls,
+                    cue_ball_id=cue_ball.id,
+                    target_ball_id=target_ball.id,
+                    target_pocket_id=target_pocket.id,
+                    aim_angle_rad=test_ang,
+                    initial_speed_mm_s=speed_mm_s,
+                    spin=spin,
+                    config=search_cfg,
+                )
+                if not (_is_clean_legal_shot(out_fast, target_ball.id, require_pot=False) and out_fast.cue_cushion_points):
+                    continue
+                route_fp = tuple((round(p.x / 220.0), round(p.y / 220.0)) for p in out_fast.cue_cushion_points)
+                if route_fp in used_routes:
+                    break
+                evals += 1
+                out_full = simulate_shot(
+                    table=table,
+                    balls=balls,
+                    cue_ball_id=cue_ball.id,
+                    target_ball_id=target_ball.id,
+                    target_pocket_id=target_pocket.id,
+                    aim_angle_rad=test_ang,
+                    initial_speed_mm_s=speed_mm_s,
+                    spin=spin,
+                    config=config,
+                )
+                if not (_is_clean_legal_shot(out_full, target_ball.id, require_pot=False) and out_full.cue_cushion_points):
+                    continue
+                actual_rails = out_full.cue_cushion_points
+                last_c = actual_rails[-1]
+                app_vec = vec_sub(target_ball.position, last_c)
+                app_dir = vec_normalize(app_vec) if math.hypot(app_vec.x, app_vec.y) > 1e-6 else Vec2(1.0, 0.0)
+                contact_ghost = vec_sub(target_ball.position, vec_scale(app_dir, cue_ball.radius + target_ball.radius))
+                n_rails = len(actual_rails)
+                pocket_score = (
+                    0.72 if out_full.target_pocketed_in_goal else round(max(0.25, 0.58 - 0.09 * n_rails), 4)
+                )
+                position_score = _compute_position_score(out_full.cue_landing_position, goal)
+                risk_score = _compute_risk_score(0.0, spin, speed_mm_s, out_full, "kick_contact")
+                clearance_factor = min(1.0, out_full.min_cue_pocket_clearance_mm / 140.0)
+                prelim_safety = _clamp01(0.6 * (1.0 - risk_score) + 0.4 * clearance_factor)
+                prelim_overall = _clamp01(
+                    score_weights.pocket * pocket_score
+                    + score_weights.position * position_score
+                    + score_weights.safety * prelim_safety
+                    - score_weights.risk * risk_score
+                )
+                results.append(
+                    _RawCandidateEval(
+                        shot_type="kick_contact",
+                        aim_angle_rad=test_ang,
+                        ghost_ball_position=contact_ghost,
+                        cut_angle_rad=0.0,
+                        object_direction=app_dir,
+                        rail_contact_points=actual_rails,
+                        speed_mm_s=speed_mm_s,
+                        speed_level=speed_level,
+                        spin=spin,
+                        outcome=out_full,
+                        pocket_score=pocket_score,
+                        position_score=position_score,
+                        preliminary_safety=prelim_safety,
+                        risk_score=risk_score,
+                        preliminary_overall=prelim_overall,
+                    )
+                )
+                used_routes.add(route_fp)
+                break
+            if len(results) >= max_options:
+                return results, evals
+        if len(results) >= max_options:
+            return results, evals
+
+    return results, evals
 
 
 def _route_key(cand: ShotCandidateResult) -> tuple[str, ...]:
@@ -885,20 +1062,30 @@ def analyze_shot_position_play(
                 if solved_plan_count >= max_opts_req:
                     break
 
-        # 3. Snooker-escape Kick-to-Hit fallback (1–4 rails):
+        # 3. Snooker-escape Kick-to-Hit fallback (1–4 rails + 1-rail English + direct physics sweep):
         #    ONLY triggered when NO valid direct, bank, or 1–4 rail kick potting shot exists.
         #    Never artificially pad potting solutions up to 3 options!
-        if (not ghost.is_valid) and not raw_valid:
-            contact_plans = solve_kick_contact_plans(
+        if not raw_valid:
+            mirror_contact_plans = solve_kick_contact_plans(
                 table,
                 balls,
                 cue_ball,
                 target_ball,
                 max_rails=max_rails,
             )
+            english_contact_plans = (
+                solve_english_kick_contact_plans(table, balls, cue_ball, target_ball)
+                if shot_constraints.allow_spin
+                else []
+            )
+            # Prioritize simpler 1-rail (natural or English) routes before longer 2–4 rail paths
+            combined_contact_plans = sorted(
+                [*mirror_contact_plans[:10], *english_contact_plans[:6]],
+                key=lambda p: (len(p.rails), abs(p.preferred_horizontal_spin), p.total_path_length_mm),
+            )
             used_first_rails: set[tuple[tuple[int, int], ...]] = set()
             added_escape_routes = 0
-            for plan in contact_plans[:12]:
+            for plan in combined_contact_plans[:14]:
                 plan_fp = tuple((round(p.x / 220.0), round(p.y / 220.0)) for p in plan.rail_contact_points)
                 if plan_fp in used_first_rails:
                     continue
@@ -920,6 +1107,23 @@ def analyze_shot_position_play(
                     added_escape_routes += 1
                     if added_escape_routes >= max_opts_req:
                         break
+
+            # Final physics-grounded sweep if geometric mirror/English missed valid e=0.78 rail rebounds
+            if not raw_valid:
+                sweep_hits, sweep_evals = _sweep_physics_kick_contact_escape(
+                    table=table,
+                    balls=balls,
+                    cue_ball=cue_ball,
+                    target_ball=target_ball,
+                    target_pocket=target_pocket,
+                    goal=goal,
+                    score_weights=score_weights,
+                    allow_spin=shot_constraints.allow_spin,
+                    max_options=max_opts_req,
+                    config=cfg,
+                )
+                evaluated_count += sweep_evals
+                raw_valid.extend(sweep_hits)
 
     if not raw_valid:
         reason = (
