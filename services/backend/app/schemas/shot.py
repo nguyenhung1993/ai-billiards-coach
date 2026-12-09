@@ -162,3 +162,25 @@ class ShotAnalysisResponseSchema(BaseModel):
     metadata: SimulationMetadataSchema
 
     model_config = {"populate_by_name": True}
+
+
+class CoachChatMessageSchema(BaseModel):
+    role: Literal["user", "coach"]
+    content: str = Field(min_length=1, max_length=1000)
+
+
+class CoachChatRequestSchema(BaseModel):
+    question: str = Field(min_length=2, max_length=500)
+    selected_candidate_index: int = Field(default=0, ge=0, le=5, alias="selectedCandidateIndex")
+    history: list[CoachChatMessageSchema] = Field(default_factory=list, max_length=8)
+
+    model_config = {"populate_by_name": True}
+
+
+class CoachChatResponseSchema(BaseModel):
+    answer: str
+    source: Literal["gemini", "physics-fallback"]
+    model: str | None = None
+    note: str | None = None
+
+    model_config = {"populate_by_name": True}

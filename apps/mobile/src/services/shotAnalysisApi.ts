@@ -154,6 +154,41 @@ export async function fetchShotAnalysisById(
   }
 }
 
+const coachChatResponseSchema = z.object({
+  answer: z.string(),
+  source: z.enum(["gemini", "physics-fallback"]),
+  model: z.string().nullable().optional(),
+  note: z.string().nullable().optional(),
+});
+
+export type CoachChatMessage = {
+  readonly role: "user" | "coach";
+  readonly content: string;
+};
+
+export type CoachChatResponseApi = z.infer<typeof coachChatResponseSchema>;
+
+export async function askBilliardsCoachOnBackend(params: {
+  readonly shotId: string;
+  readonly question: string;
+  readonly selectedCandidateIndex: number;
+  readonly history?: readonly CoachChatMessage[];
+}): Promise<CoachChatResponseApi> {
+  try {
+    const response = await apiClient.post<unknown>(
+      `/shots/${encodeURIComponent(params.shotId)}/coach-chat`,
+      {
+        question: params.question,
+        selectedCandidateIndex: params.selectedCandidateIndex,
+        history: params.history ?? [],
+      }
+    );
+    return coachChatResponseSchema.parse(response.data);
+  } catch (error: unknown) {
+    throw normalizeApiError(error);
+  }
+}
+
 export function extractTrajectoryBoundsCheck(points: readonly Point2D[]): boolean {
   return points.length >= 2 && points.every((p) => Number.isFinite(p.x) && Number.isFinite(p.y));
 }

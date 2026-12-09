@@ -3,11 +3,17 @@ from __future__ import annotations
 from fastapi import APIRouter, Depends, HTTPException, status
 from sqlalchemy.orm import Session
 
+from app.coaching.gemini_coach import ask_billiards_coach
 from app.core.database import get_db
 from app.physics.models import PhysicsValidationError
 from app.repositories.session_repository import SessionRepository
 from app.repositories.shot_repository import ShotRepository
-from app.schemas.shot import ShotAnalysisRequestSchema, ShotAnalysisResponseSchema
+from app.schemas.shot import (
+    CoachChatRequestSchema,
+    CoachChatResponseSchema,
+    ShotAnalysisRequestSchema,
+    ShotAnalysisResponseSchema,
+)
 from app.services.shot_service import (
     SessionReferenceNotFoundError,
     ShotNotFoundError,
@@ -59,3 +65,24 @@ def get_shot_analysis(
             status_code=status.HTTP_404_NOT_FOUND,
             detail={"code": "SHOT_NOT_FOUND", "message": str(exc)},
         ) from exc
+
+
+@router.post("/{shot_id}/coach-chat", response_model=CoachChatResponseSchema)
+def coach_chat_for_shot(
+    shot_id: str,
+    payload: CoachChatRequestSchema,
+    service: ShotService = Depends(get_shot_service),
+) -> CoachChatResponseSchema:
+    try:
+        analysis = service.get_by_id(shot_id)
+    except ShotNotFoundError as exc:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail={"code": "SHOT_NOT_FOUND", "message": str(exc)},
+        ) from exc
+    return ask_billiards_coach(
+        analysis=analysis,
+        question=payload.question,
+        selected_candidate_index=payload.selected_candidate_index,
+        history=payload.history,
+    )

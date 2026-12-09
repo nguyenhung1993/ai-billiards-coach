@@ -15,6 +15,7 @@ import { FeedbackBanner } from "@/components/FeedbackBanner";
 import { StatusBadge, type BadgeTone } from "@/components/StatusBadge";
 import { SurfaceCard } from "@/components/SurfaceCard";
 import { THEME } from "@/constants/theme";
+import { CoachChatCard } from "@/features/coaching/CoachChatCard";
 import { ShotCandidateCard } from "@/features/coaching/ShotCandidateCard";
 import {
   PoolTableCanvas,
@@ -302,7 +303,13 @@ export default function ResultDetailScreen() {
           </View>
         )}
 
-        {/* 4. Secondary Technical Info (Pushed cleanly below the primary coaching card) */}
+        {/* 4. Interactive Gemini AI Coach Q&A grounded in Physics Engine results */}
+        <CoachChatCard
+          analysisId={resolvedResult.analysisId}
+          selectedCandidateIndex={activeIndex}
+        />
+
+        {/* 5. Secondary Technical Info (Pushed cleanly below the primary coaching card) */}
         {resolvedResult.status === "completed" && resolvedResult.warnings.length > 0 ? (
           <FeedbackBanner
             severity="info"

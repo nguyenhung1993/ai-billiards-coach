@@ -17,3 +17,7 @@ services:
         value: sqlite:////home/user/app/data/billiards.db
       - key: LOCAL_STORAGE_DIR
         value: /home/user/app/storage
+      - key: GEMINI_MODEL
+        value: gemini-4-hydrogen
+      - key: GEMINI_API_KEY
+        sync: false

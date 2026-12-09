@@ -24,6 +24,9 @@ class Settings(BaseSettings):
     default_table_height_mm: float = 1270.0
     default_ball_radius_mm: float = 28.575
 
+    gemini_api_key: str = ""
+    gemini_model: str = "gemini-4-hydrogen"
+
     model_config = SettingsConfigDict(
         env_file=".env",
         env_file_encoding="utf-8",
