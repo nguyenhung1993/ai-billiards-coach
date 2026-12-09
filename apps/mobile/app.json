@@ -1,0 +1,52 @@
+{
+  "expo": {
+    "name": "AI Billiards Coach",
+    "slug": "ai-billiards-coach",
+    "scheme": "ai-billiards-coach",
+    "version": "0.1.0",
+    "orientation": "portrait",
+    "icon": "./assets/icon.png",
+    "userInterfaceStyle": "dark",
+    "ios": {
+      "supportsTablet": true,
+      "infoPlist": {
+        "NSCameraUsageDescription": "AI Billiards Coach cần quyền truy cập máy ảnh để chụp ảnh toàn bộ bàn bi-a và phân tích thế bi.",
+        "NSPhotoLibraryUsageDescription": "AI Billiards Coach cần quyền truy cập thư viện ảnh để chọn ảnh chụp bàn bi-a."
+      }
+    },
+    "android": {
+      "adaptiveIcon": {
+        "backgroundColor": "#0E1211",
+        "foregroundImage": "./assets/android-icon-foreground.png",
+        "backgroundImage": "./assets/android-icon-background.png",
+        "monochromeImage": "./assets/android-icon-monochrome.png"
+      },
+      "permissions": [
+        "android.permission.CAMERA"
+      ],
+      "predictiveBackGestureEnabled": false
+    },
+    "web": {
+      "favicon": "./assets/favicon.png",
+      "bundler": "metro"
+    },
+    "plugins": [
+      "expo-router",
+      [
+        "expo-camera",
+        {
+          "cameraPermission": "Cho phép AI Billiards Coach sử dụng camera để chụp ảnh bàn bi-a."
+        }
+      ],
+      [
+        "expo-image-picker",
+        {
+          "photosPermission": "Cho phép AI Billiards Coach chọn ảnh bàn bi-a từ thư viện."
+        }
+      ]
+    ],
+    "experiments": {
+      "typedRoutes": true
+    }
+  }
+}

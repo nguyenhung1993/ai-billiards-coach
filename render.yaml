@@ -1,0 +1,19 @@
+services:
+  - type: web
+    name: ai-billiards-coach-api
+    runtime: docker
+    plan: free
+    region: singapore
+    rootDir: services/backend
+    dockerfilePath: ./Dockerfile
+    healthCheckPath: /api/v1/health
+    autoDeploy: true
+    envVars:
+      - key: APP_ENV
+        value: production
+      - key: CORS_ORIGINS
+        value: "*"
+      - key: DATABASE_URL
+        value: sqlite:////home/user/app/data/billiards.db
+      - key: LOCAL_STORAGE_DIR
+        value: /home/user/app/storage

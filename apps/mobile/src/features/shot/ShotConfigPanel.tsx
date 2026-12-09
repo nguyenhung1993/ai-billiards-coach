@@ -1,0 +1,336 @@
+import React from "react";
+import { Pressable, StyleSheet, Text, View } from "react-native";
+import { AppButton } from "@/components/AppButton";
+import { FeedbackBanner } from "@/components/FeedbackBanner";
+import { StatusBadge } from "@/components/StatusBadge";
+import { SurfaceCard } from "@/components/SurfaceCard";
+import { THEME } from "@/constants/theme";
+import {
+  MAX_POSITION_GOAL_RADIUS_MM,
+  MIN_POSITION_GOAL_RADIUS_MM,
+  POCKET_LABELS_VI,
+  type PositionGoalPresetKey,
+} from "@/features/table/tableGeometry";
+import type { Ball, PositionGoal, Table } from "@/types/domain";
+
+const GOAL_PRESETS: readonly {
+  readonly key: PositionGoalPresetKey;
+  readonly label: string;
+}[] = [
+  { key: "near-next-ball", label: "Gần bi tiếp theo" },
+  { key: "table-center", label: "Giữa bàn" },
+  { key: "near-region", label: "Vùng góc thuận" },
+  { key: "custom", label: "Tùy chỉnh" },
+];
+
+export type ShotConfigPanelProps = {
+  readonly table: Table;
+  readonly balls: readonly Ball[];
+  readonly cueBallId: string | null;
+  readonly targetBallId: string | null;
+  readonly targetPocketId: string | null;
+  readonly positionGoal: PositionGoal | null;
+  readonly positionGoalPreset: PositionGoalPresetKey;
+  readonly isPlacingGoalMode: boolean;
+  readonly overlappingPairCount: number;
+  readonly onSelectCueBall: (ballId: string) => void;
+  readonly onSelectTargetBall: (ballId: string) => void;
+  readonly onSelectPocket: (pocketId: string) => void;
+  readonly onApplyGoalPreset: (preset: PositionGoalPresetKey) => void;
+  readonly onChangeGoalRadius: (nextRadiusMm: number) => void;
+  readonly onTogglePlaceGoalMode: () => void;
+  readonly onAnalyzeShot: () => void;
+};
+
+export function ShotConfigPanel({
+  table,
+  balls,
+  cueBallId,
+  targetBallId,
+  targetPocketId,
+  positionGoal,
+  positionGoalPreset,
+  isPlacingGoalMode,
+  overlappingPairCount,
+  onSelectCueBall,
+  onSelectTargetBall,
+  onSelectPocket,
+  onApplyGoalPreset,
+  onChangeGoalRadius,
+  onTogglePlaceGoalMode,
+  onAnalyzeShot,
+}: ShotConfigPanelProps) {
+  const canAnalyze =
+    Boolean(cueBallId) &&
+    Boolean(targetBallId) &&
+    Boolean(targetPocketId) &&
+    cueBallId !== targetBallId &&
+    overlappingPairCount === 0;
+
+  return (
+    <View style={styles.container}>
+      {/* Cue Ball A & Target Ball B Selection */}
+      <SurfaceCard tone="default" style={styles.card}>
+        <Text style={styles.sectionTitle}>1. Chọn bi cái (A) và bi mục tiêu (B)</Text>
+
+        <Text style={styles.subLabel}>Bi cái (A)</Text>
+        <View style={styles.chipWrap}>
+          {balls.map((ball, idx) => {
+            const active = ball.id === cueBallId;
+            return (
+              <Pressable
+                key={`cue-${ball.id}`}
+                testID={`select-cue-${ball.id}`}
+                onPress={() => onSelectCueBall(ball.id)}
+                style={[styles.chip, active ? styles.chipNeon : undefined]}
+              >
+                <Text style={[styles.chipText, active ? styles.chipTextNeon : undefined]}>
+                  {ball.type === "cue" ? "Bi trắng" : `Bi ${ball.label ?? idx + 1}`}
+                </Text>
+              </Pressable>
+            );
+          })}
+        </View>
+
+        <Text style={styles.subLabel}>Bi mục tiêu (B)</Text>
+        <View style={styles.chipWrap}>
+          {balls
+            .filter((b) => b.id !== cueBallId)
+            .map((ball, idx) => {
+              const active = ball.id === targetBallId;
+              return (
+                <Pressable
+                  key={`target-${ball.id}`}
+                  testID={`select-target-${ball.id}`}
+                  onPress={() => onSelectTargetBall(ball.id)}
+                  style={[styles.chip, active ? styles.chipOrange : undefined]}
+                >
+                  <Text style={[styles.chipText, active ? styles.chipTextOrange : undefined]}>
+                    Bi {ball.label ?? idx + 1} ({ball.type === "eight" ? "Bi 8" : ball.type === "stripe" ? "Sọc" : "Trơn"})
+                  </Text>
+                </Pressable>
+              );
+            })}
+        </View>
+      </SurfaceCard>
+
+      {/* Target Pocket Selection */}
+      <SurfaceCard tone="default" style={styles.card}>
+        <Text style={styles.sectionTitle}>2. Chọn lỗ đích (6 lỗ bàn Pool)</Text>
+        <View style={styles.pocketGrid}>
+          {table.pockets.map((pocket) => {
+            const active = pocket.id === targetPocketId;
+            return (
+              <Pressable
+                key={pocket.id}
+                testID={`select-pocket-${pocket.id}`}
+                onPress={() => onSelectPocket(pocket.id)}
+                style={[styles.pocketChip, active ? styles.chipNeon : undefined]}
+              >
+                <Text style={[styles.chipText, active ? styles.chipTextNeon : undefined]}>
+                  {POCKET_LABELS_VI[pocket.id] ?? pocket.id}
+                </Text>
+              </Pressable>
+            );
+          })}
+        </View>
+      </SurfaceCard>
+
+      {/* Desired Cue-Ball Landing Region (Position Goal) */}
+      <SurfaceCard tone="default" style={styles.card}>
+        <View style={styles.headerRow}>
+          <Text style={styles.sectionTitle}>3. Vùng điều bi cái (Position Play)</Text>
+          {positionGoal ? (
+            <StatusBadge label={`R = ${positionGoal.radius} mm`} tone="neon" />
+          ) : null}
+        </View>
+
+        <View style={styles.chipWrap}>
+          {GOAL_PRESETS.map((preset) => {
+            const active = positionGoalPreset === preset.key;
+            return (
+              <Pressable
+                key={preset.key}
+                testID={`goal-preset-${preset.key}`}
+                onPress={() => onApplyGoalPreset(preset.key)}
+                style={[styles.chip, active ? styles.chipNeon : undefined]}
+              >
+                <Text style={[styles.chipText, active ? styles.chipTextNeon : undefined]}>
+                  {preset.label}
+                </Text>
+              </Pressable>
+            );
+          })}
+        </View>
+
+        {positionGoal ? (
+          <View style={styles.goalControlsRow}>
+            <Text style={styles.coordText}>
+              Tâm vùng dừng: ({positionGoal.center.x.toFixed(0)}, {positionGoal.center.y.toFixed(0)}) mm
+            </Text>
+            <View style={styles.radiusStepper}>
+              <Pressable
+                testID="goal-radius-dec"
+                style={styles.stepBtn}
+                onPress={() =>
+                  onChangeGoalRadius(
+                    Math.max(MIN_POSITION_GOAL_RADIUS_MM, positionGoal.radius - 25)
+                  )
+                }
+              >
+                <Text style={styles.stepBtnText}>−25</Text>
+              </Pressable>
+              <Pressable
+                testID="goal-radius-inc"
+                style={styles.stepBtn}
+                onPress={() =>
+                  onChangeGoalRadius(
+                    Math.min(MAX_POSITION_GOAL_RADIUS_MM, positionGoal.radius + 25)
+                  )
+                }
+              >
+                <Text style={styles.stepBtnText}>+25</Text>
+              </Pressable>
+            </View>
+          </View>
+        ) : null}
+
+        <AppButton
+          testID="toggle-place-goal-btn"
+          label={
+            isPlacingGoalMode
+              ? "Đang bật: Chạm lên mặt bàn để đặt vùng điều bi"
+              : "Chạm lên mặt bàn để chọn vùng dừng tùy chỉnh"
+          }
+          onPress={onTogglePlaceGoalMode}
+          variant={isPlacingGoalMode ? "secondary" : "outline"}
+        />
+      </SurfaceCard>
+
+      {overlappingPairCount > 0 ? (
+        <FeedbackBanner
+          severity="error"
+          title="Có bi đang bị chồng đè lên nhau"
+          description="Vui lòng kéo tách các bi đang chạm/chồng nhau ra trước khi phân tích vật lý."
+        />
+      ) : null}
+
+      {!canAnalyze && overlappingPairCount === 0 ? (
+        <FeedbackBanner
+          severity="warning"
+          title="Thiếu thông tin cú đánh"
+          description="Cần chọn đủ Bi cái (A), Bi mục tiêu (B) khác nhau và Lỗ đích để bắt đầu phân tích."
+        />
+      ) : null}
+
+      <AppButton
+        testID="analyze-shot-btn"
+        label="Phân tích cú đánh & Điều bi"
+        onPress={onAnalyzeShot}
+        variant="primary"
+        disabled={!canAnalyze}
+      />
+    </View>
+  );
+}
+
+const styles = StyleSheet.create({
+  container: {
+    gap: THEME.spacing.md,
+  },
+  card: {
+    gap: THEME.spacing.sm,
+  },
+  headerRow: {
+    flexDirection: "row",
+    justifyContent: "space-between",
+    alignItems: "center",
+    gap: THEME.spacing.sm,
+  },
+  sectionTitle: {
+    fontSize: 15,
+    fontWeight: "700",
+    color: THEME.colors.textPrimary,
+  },
+  subLabel: {
+    fontSize: 12,
+    fontWeight: "600",
+    color: THEME.colors.textSecondary,
+    marginTop: 4,
+  },
+  chipWrap: {
+    flexDirection: "row",
+    flexWrap: "wrap",
+    gap: THEME.spacing.sm,
+  },
+  chip: {
+    paddingHorizontal: THEME.spacing.md,
+    paddingVertical: THEME.spacing.sm,
+    borderRadius: THEME.radius.md,
+    backgroundColor: THEME.colors.bgElevated,
+    borderWidth: 1,
+    borderColor: THEME.colors.borderSubtle,
+  },
+  chipNeon: {
+    backgroundColor: THEME.colors.bgFeltDeep,
+    borderColor: THEME.colors.neonGreen,
+  },
+  chipOrange: {
+    backgroundColor: "rgba(251, 146, 60, 0.14)",
+    borderColor: THEME.colors.trajectoryObject,
+  },
+  chipText: {
+    fontSize: 12,
+    fontWeight: "600",
+    color: THEME.colors.textPrimary,
+  },
+  chipTextNeon: {
+    color: THEME.colors.neonGreen,
+  },
+  chipTextOrange: {
+    color: THEME.colors.trajectoryObject,
+  },
+  pocketGrid: {
+    flexDirection: "row",
+    flexWrap: "wrap",
+    gap: THEME.spacing.sm,
+  },
+  pocketChip: {
+    width: "47.5%",
+    paddingVertical: THEME.spacing.sm + 2,
+    paddingHorizontal: THEME.spacing.sm,
+    borderRadius: THEME.radius.md,
+    backgroundColor: THEME.colors.bgElevated,
+    borderWidth: 1,
+    borderColor: THEME.colors.borderSubtle,
+    alignItems: "center",
+  },
+  goalControlsRow: {
+    flexDirection: "row",
+    justifyContent: "space-between",
+    alignItems: "center",
+    gap: THEME.spacing.sm,
+  },
+  coordText: {
+    fontSize: 12,
+    color: THEME.colors.textSecondary,
+    fontVariant: ["tabular-nums"],
+  },
+  radiusStepper: {
+    flexDirection: "row",
+    gap: THEME.spacing.xs,
+  },
+  stepBtn: {
+    paddingHorizontal: THEME.spacing.sm + 2,
+    paddingVertical: THEME.spacing.xs + 2,
+    borderRadius: THEME.radius.sm,
+    backgroundColor: THEME.colors.bgElevated,
+    borderWidth: 1,
+    borderColor: THEME.colors.borderStrong,
+  },
+  stepBtnText: {
+    fontSize: 12,
+    fontWeight: "700",
+    color: THEME.colors.textPrimary,
+  },
+});
