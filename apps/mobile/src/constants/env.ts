@@ -19,6 +19,6 @@ export function resolveDefaultApiBaseUrl(): string {
 export const ENV_CONFIG = {
   appEnv: (process.env["EXPO_PUBLIC_APP_ENV"] ?? "development") as RuntimeEnvironment,
   defaultApiBaseUrl: resolveDefaultApiBaseUrl(),
-  requestTimeoutMs: 45_000,
+  requestTimeoutMs: 65_000,
   maxImageSizeMb: 15,
 } as const;

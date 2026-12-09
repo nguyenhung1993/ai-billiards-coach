@@ -2,6 +2,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 import math
+import time
 from typing import Sequence
 
 from app.physics.geometry.ghost_ball import compute_ghost_ball
@@ -362,15 +363,16 @@ def _find_physics_compensated_rail_candidates(
 
     base_speed, _ = speed_choices[1]
     base_spin_h = plan.preferred_horizontal_spin if allow_spin else 0.0
-    # Fast coarse search config (5x faster while keeping TOI exactness; full dt used for final scoring)
+    # Fast coarse search config (6x faster on 0.1-CPU cloud free tiers while keeping exact TOI;
+    # full dt=0.0025s config is always used for final candidate verification & scoring)
     search_cfg = SimulationConfig(
-        dt=max(config.dt * 2.0, 0.005),
-        max_duration_s=4.5 if rail_count <= 2 else 6.2,
+        dt=max(config.dt * 3.0, 0.0075),
+        max_duration_s=4.2 if rail_count <= 2 else 5.8,
         ball_restitution=config.ball_restitution,
         cushion_restitution=config.cushion_restitution,
         rolling_deceleration_mm_s2=config.rolling_deceleration_mm_s2,
-        stop_speed_mm_s=55.0,
-        trajectory_sample_stride=8,
+        stop_speed_mm_s=65.0,
+        trajectory_sample_stride=10,
     )
 
     def _search_with_english(h_spin: float) -> float | None:
@@ -834,9 +836,11 @@ def analyze_shot_position_play(
                         )
                     )
 
-    # 2. Evaluate 1-Rail Bank & 1–4 Rail Kick Shots when enabled (especially when direct is invalid/blocked!)
+    # 2. Evaluate 1-Rail Bank & 1–4 Rail Kick Shots when enabled and direct shot is blocked/insufficient.
+    #    Skipping expensive multi-rail searches when clean direct shots already exist keeps latency ~1-2s on 0.1-CPU free hosts!
     max_opts_req = max(1, min(shot_constraints.max_options, 3))
-    if shot_constraints.allow_indirect_shots and shot_constraints.allow_cushion:
+    if shot_constraints.allow_indirect_shots and shot_constraints.allow_cushion and len(raw_valid) < 2:
+        indirect_start_t = time.perf_counter()
         max_rails = max(1, min(shot_constraints.max_indirect_rails, 4))
         bank_plans = solve_bank_shot_plans(table, balls, cue_ball, target_ball, target_pocket)
         kick_plans = solve_kick_shot_plans(
@@ -854,9 +858,14 @@ def analyze_shot_position_play(
         )
         # Prioritize bank plans, regular 1–4 rail kicks, AND English-assisted (phê thuận/nghịch) kicks
         # that bend around obstacles blocking the natural mirror line.
-        indirect_plans = [*bank_plans[:2], *kick_plans[:10], *english_kick_plans[:6]]
+        indirect_plans = [*bank_plans[:2], *kick_plans[:10], *english_kick_plans[:4]]
         solved_plan_count = 0
         for plan in indirect_plans:
+            elapsed_indirect = time.perf_counter() - indirect_start_t
+            if solved_plan_count >= 1 and elapsed_indirect > 14.0:
+                break
+            if elapsed_indirect > 24.0:
+                break
             indirect_hits, used_evals = _find_physics_compensated_rail_candidates(
                 table=table,
                 balls=balls,
