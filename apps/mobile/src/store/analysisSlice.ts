@@ -17,6 +17,18 @@ export type AnalysisState = {
   readonly constraints: ShotConstraints;
 };
 
+const MAX_CACHED_RESULTS = 8;
+
+function pruneCachedResults(cache: Record<string, ShotAnalysisResponseApi>, keepId: string): void {
+  const keys = Object.keys(cache);
+  if (keys.length <= MAX_CACHED_RESULTS) return;
+  for (const key of keys) {
+    if (key !== keepId && Object.keys(cache).length > MAX_CACHED_RESULTS) {
+      delete cache[key];
+    }
+  }
+}
+
 const initialState: AnalysisState = {
   runState: { status: "idle" },
   currentResult: null,
@@ -50,6 +62,7 @@ const analysisSlice = createSlice({
       state.currentResult = result;
       state.selectedCandidateIndex = 0;
       state.cachedResults[result.analysisId] = result;
+      pruneCachedResults(state.cachedResults, result.analysisId);
       state.runState = { status: "success", analysisId: result.analysisId };
     },
     setAnalysisError(
@@ -72,6 +85,7 @@ const analysisSlice = createSlice({
     openCachedAnalysis(state, action: PayloadAction<ShotAnalysisResponseApi>) {
       state.currentResult = action.payload;
       state.cachedResults[action.payload.analysisId] = action.payload;
+      pruneCachedResults(state.cachedResults, action.payload.analysisId);
       state.selectedCandidateIndex = 0;
       state.runState = { status: "success", analysisId: action.payload.analysisId };
     },

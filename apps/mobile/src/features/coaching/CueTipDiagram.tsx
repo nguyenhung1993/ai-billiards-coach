@@ -9,30 +9,35 @@ export type CueTipDiagramProps = {
   readonly interactive?: boolean;
   readonly caption?: string;
   readonly onChangeTip?: (horizontal: number, vertical: number) => void;
+  readonly onDragStateChange?: (dragging: boolean) => void;
 };
 
 const MAX_SAFE_TIP_RADIUS = 0.65;
+const TIP_DRAG_THROTTLE_MS = 33;
 
 /**
  * Visual white cue-ball diagram showing where the cue tip should strike.
  * Positive vertical (+1) is above center (topspin/follow); negative (-1) is below center (draw).
  * Supports direct finger touch/drag when `interactive={true}` (clamped inside miscue-safe 0.65R circle).
  */
-export function CueTipDiagram({
+function CueTipDiagramComponent({
   horizontal,
   vertical,
   size = 74,
   interactive = false,
   caption = "Điểm chạm cơ",
   onChangeTip,
+  onDragStateChange,
 }: CueTipDiagramProps) {
   const radius = size / 2;
   const clampedH = Math.max(-0.75, Math.min(0.75, horizontal));
   const clampedV = Math.max(-0.75, Math.min(0.75, vertical));
 
-  const latestRef = useRef({ interactive, radius, onChangeTip });
-  latestRef.current = { interactive, radius, onChangeTip };
+  const latestRef = useRef({ interactive, radius, onChangeTip, onDragStateChange });
+  latestRef.current = { interactive, radius, onChangeTip, onDragStateChange };
   const touchStartRef = useRef({ x: radius, y: radius });
+  const lastEmitMsRef = useRef(0);
+  const lastPointRef = useRef<{ x: number; y: number } | null>(null);
 
   const emitFromLocalPoint = (lx: number, ly: number) => {
     const { radius: r, onChangeTip: cb } = latestRef.current;
@@ -57,13 +62,34 @@ export function CueTipDiagram({
           const lx = evt.nativeEvent.locationX;
           const ly = evt.nativeEvent.locationY;
           touchStartRef.current = { x: lx, y: ly };
+          lastPointRef.current = { x: lx, y: ly };
+          lastEmitMsRef.current = Date.now();
+          latestRef.current.onDragStateChange?.(true);
           emitFromLocalPoint(lx, ly);
         },
         onPanResponderMove: (_, gestureState) => {
           const lx = touchStartRef.current.x + gestureState.dx;
           const ly = touchStartRef.current.y + gestureState.dy;
+          lastPointRef.current = { x: lx, y: ly };
+          const now = Date.now();
+          if (now - lastEmitMsRef.current < TIP_DRAG_THROTTLE_MS) {
+            return;
+          }
+          lastEmitMsRef.current = now;
           emitFromLocalPoint(lx, ly);
         },
+        onPanResponderRelease: () => {
+          if (lastPointRef.current) {
+            emitFromLocalPoint(lastPointRef.current.x, lastPointRef.current.y);
+            lastPointRef.current = null;
+          }
+          latestRef.current.onDragStateChange?.(false);
+        },
+        onPanResponderTerminate: () => {
+          lastPointRef.current = null;
+          latestRef.current.onDragStateChange?.(false);
+        },
+        onPanResponderTerminationRequest: () => false,
       }),
     []
   );
@@ -123,6 +149,8 @@ export function CueTipDiagram({
     </View>
   );
 }
+
+export const CueTipDiagram = React.memo(CueTipDiagramComponent);
 
 const styles = StyleSheet.create({
   wrap: {

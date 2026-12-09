@@ -28,6 +28,7 @@ export type SandboxControlCardProps = {
   readonly onChangeSpin: (nextSpin: LocalSpinInput) => void;
   readonly onChangeSpeed: (nextSpeedMmS: number) => void;
   readonly onResetToBaseline?: () => void;
+  readonly onTipDragStateChange?: (dragging: boolean) => void;
 };
 
 const SPIN_PRESETS: readonly {
@@ -79,7 +80,7 @@ function outcomeTone(status: LocalSimulationOutcome["status"]): BadgeTone {
   return "info";
 }
 
-export function SandboxControlCard({
+function SandboxControlCardComponent({
   aimAngleRad,
   spin,
   speedMmS,
@@ -90,6 +91,7 @@ export function SandboxControlCard({
   onChangeSpin,
   onChangeSpeed,
   onResetToBaseline,
+  onTipDragStateChange,
 }: SandboxControlCardProps) {
   const tip = spinToTipContact(spin);
   const speedInfo = describeLocalSpeedVi(speedMmS);
@@ -136,6 +138,7 @@ export function SandboxControlCard({
           interactive={true}
           caption="Kéo chấm đỏ chỉnh phê"
           onChangeTip={(nextH, nextV) => onChangeSpin(tipContactToSpin(nextH, nextV))}
+          onDragStateChange={onTipDragStateChange}
         />
 
         <View style={styles.readoutCol}>
@@ -254,6 +257,8 @@ export function SandboxControlCard({
     </SurfaceCard>
   );
 }
+
+export const SandboxControlCard = React.memo(SandboxControlCardComponent);
 
 const styles = StyleSheet.create({
   card: {

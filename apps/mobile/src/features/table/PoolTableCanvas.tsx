@@ -96,7 +96,9 @@ type DragTarget =
   | { readonly kind: "aim" }
   | { readonly kind: "pan"; readonly startPanX: number; readonly startPanY: number };
 
-export function PoolTableCanvas({
+const DRAG_THROTTLE_MS = 33; // ~30 FPS cap prevents Skia/JS bridge flooding during rapid drag
+
+function PoolTableCanvasComponent({
   table,
   balls,
   lowConfidenceIds = [],
@@ -195,6 +197,46 @@ export function PoolTableCanvas({
 
   const dragTargetRef = useRef<DragTarget>({ kind: "none" });
   const touchStartPxRef = useRef<Point2D>({ x: 0, y: 0 });
+  const lastMoveEmitMsRef = useRef<number>(0);
+  const lastDragPxRef = useRef<Point2D | null>(null);
+
+  const emitDragAtPx = (currentPx: Point2D) => {
+    const target = dragTargetRef.current;
+    const {
+      balls: currBalls,
+      cueBallId: currCueId,
+      viewport: vp,
+      onChangeAimAngle: changeAimCb,
+      onMoveBall: moveBallCb,
+      onMovePositionGoal: moveGoalCb,
+    } = latestRef.current;
+
+    if (target.kind === "aim") {
+      const cueBall = currBalls.find((b) => b.id === currCueId) ?? currBalls.find((b) => b.type === "cue");
+      if (cueBall) {
+        const mm = screenPxToTableMm(currentPx, vp);
+        const dx = mm.x - cueBall.position.x;
+        const dy = mm.y - cueBall.position.y;
+        if (Math.hypot(dx, dy) > 8) {
+          changeAimCb?.(Math.atan2(dy, dx));
+        }
+      }
+    } else if (target.kind === "ball") {
+      const mm = screenPxToTableMm(currentPx, vp);
+      moveBallCb?.(target.ballId, mm);
+    } else if (target.kind === "goal") {
+      const mm = screenPxToTableMm(currentPx, vp);
+      moveGoalCb?.(mm);
+    } else if (target.kind === "pan") {
+      const dx = currentPx.x - touchStartPxRef.current.x;
+      const dy = currentPx.y - touchStartPxRef.current.y;
+      const maxPanX = vp.playWidthPx * 0.4;
+      const maxPanY = vp.playHeightPx * 0.4;
+      const nextX = Math.max(-maxPanX, Math.min(maxPanX, target.startPanX + dx));
+      const nextY = Math.max(-maxPanY, Math.min(maxPanY, target.startPanY + dy));
+      setPan({ x: nextX, y: nextY });
+    }
+  };
 
   const panResponder = useMemo(
     () =>
@@ -277,49 +319,27 @@ export function PoolTableCanvas({
           }
         },
         onPanResponderMove: (_, gestureState) => {
-          const target = dragTargetRef.current;
-          const {
-            balls: currBalls,
-            cueBallId: currCueId,
-            viewport: vp,
-            onChangeAimAngle: changeAimCb,
-            onMoveBall: moveBallCb,
-            onMovePositionGoal: moveGoalCb,
-          } = latestRef.current;
-
           const currentPx: Point2D = {
             x: touchStartPxRef.current.x + gestureState.dx,
             y: touchStartPxRef.current.y + gestureState.dy,
           };
-
-          if (target.kind === "aim") {
-            const cueBall = currBalls.find((b) => b.id === currCueId) ?? currBalls.find((b) => b.type === "cue");
-            if (cueBall) {
-              const mm = screenPxToTableMm(currentPx, vp);
-              const dx = mm.x - cueBall.position.x;
-              const dy = mm.y - cueBall.position.y;
-              if (Math.hypot(dx, dy) > 8) {
-                changeAimCb?.(Math.atan2(dy, dx));
-              }
-            }
-          } else if (target.kind === "ball") {
-            const mm = screenPxToTableMm(currentPx, vp);
-            moveBallCb?.(target.ballId, mm);
-          } else if (target.kind === "goal") {
-            const mm = screenPxToTableMm(currentPx, vp);
-            moveGoalCb?.(mm);
-          } else if (target.kind === "pan") {
-            const maxPanX = vp.playWidthPx * 0.4;
-            const maxPanY = vp.playHeightPx * 0.4;
-            const nextX = Math.max(-maxPanX, Math.min(maxPanX, target.startPanX + gestureState.dx));
-            const nextY = Math.max(-maxPanY, Math.min(maxPanY, target.startPanY + gestureState.dy));
-            setPan({ x: nextX, y: nextY });
+          lastDragPxRef.current = currentPx;
+          const now = Date.now();
+          if (now - lastMoveEmitMsRef.current < DRAG_THROTTLE_MS) {
+            return;
           }
+          lastMoveEmitMsRef.current = now;
+          emitDragAtPx(currentPx);
         },
         onPanResponderRelease: () => {
+          if (lastDragPxRef.current && dragTargetRef.current.kind !== "none") {
+            emitDragAtPx(lastDragPxRef.current);
+          }
+          lastDragPxRef.current = null;
           dragTargetRef.current = { kind: "none" };
         },
         onPanResponderTerminate: () => {
+          lastDragPxRef.current = null;
           dragTargetRef.current = { kind: "none" };
         },
       }),
@@ -351,6 +371,36 @@ export function PoolTableCanvas({
   };
 
   const lowConfSet = useMemo(() => new Set(lowConfidenceIds), [lowConfidenceIds]);
+
+  // Memoize SVG polyline strings so Skia never re-parses identical paths twice per frame
+  const altPathStrs = useMemo(
+    () =>
+      (trajectories?.alternativeTrajectories ?? [])
+        .filter((pts) => pts.length >= 2)
+        .map((pts) => buildPolylinePath(pts, viewport)),
+    [trajectories?.alternativeTrajectories, viewport]
+  );
+  const objectPathStr = useMemo(
+    () =>
+      trajectories?.objectTrajectory && trajectories.objectTrajectory.length >= 2
+        ? buildPolylinePath(trajectories.objectTrajectory, viewport)
+        : "",
+    [trajectories?.objectTrajectory, viewport]
+  );
+  const cuePathStr = useMemo(
+    () =>
+      trajectories?.cueTrajectory && trajectories.cueTrajectory.length >= 2
+        ? buildPolylinePath(trajectories.cueTrajectory, viewport)
+        : "",
+    [trajectories?.cueTrajectory, viewport]
+  );
+  const tangentPathStr = useMemo(
+    () =>
+      trajectories?.tangentLine && trajectories.tangentLine.length >= 2
+        ? buildPolylinePath(trajectories.tangentLine, viewport)
+        : "",
+    [trajectories?.tangentLine, viewport]
+  );
 
   const rail = viewport.railThicknessPx;
   const outerX = viewport.playOriginX - rail;
@@ -422,8 +472,18 @@ export function PoolTableCanvas({
     return pts;
   }, [viewport.playOriginX, viewport.playOriginY, viewport.playWidthPx, viewport.playHeightPx, rail]);
 
+  const toolbarHint =
+    interactionMode === "aim-shot"
+      ? "Chạm & kéo trên bàn để xoay hướng bi A"
+      : interactionMode === "place-goal"
+        ? "Chạm trên bàn để đặt vùng điều bi"
+        : zoom > 1.01
+          ? "Đang phóng to • Bấm tỷ lệ để về 1.0×"
+          : "Tỷ lệ 1:1 chuẩn WPA (18 nút băng)";
+
   return (
-    <View testID="pool-table-canvas-container" style={styles.wrapper} onLayout={handleLayout}>
+    <View style={styles.outerStack}>
+      <View testID="pool-table-canvas-container" style={styles.wrapper} onLayout={handleLayout}>
       {/* Lightweight felt fallback during 150ms screen transition (prevents any black flash) */}
       {!canvasReady ? (
         <View pointerEvents="none" style={styles.feltPlaceholder}>
@@ -557,23 +617,21 @@ export function PoolTableCanvas({
             })}
 
             {/* Optional trajectory overlays (Phase 9 & 11) */}
-            {trajectories?.alternativeTrajectories
-              ?.filter((altPts) => altPts.length >= 2)
-              .map((altPts, idx) => (
-                <Path
-                  key={`alt-${idx}`}
-                  path={buildPolylinePath(altPts, viewport)}
-                  color={THEME.colors.alternativeShot}
-                  style="stroke"
-                  strokeWidth={2}
-                >
-                  <DashPathEffect intervals={[5, 5]} />
-                </Path>
-              ))}
-
-            {trajectories?.objectTrajectory && trajectories.objectTrajectory.length >= 2 ? (
+            {altPathStrs.map((pathStr, idx) => (
               <Path
-                path={buildPolylinePath(trajectories.objectTrajectory, viewport)}
+                key={`alt-${idx}`}
+                path={pathStr}
+                color={THEME.colors.alternativeShot}
+                style="stroke"
+                strokeWidth={2}
+              >
+                <DashPathEffect intervals={[5, 5]} />
+              </Path>
+            ))}
+
+            {objectPathStr ? (
+              <Path
+                path={objectPathStr}
                 color={THEME.colors.trajectoryObject}
                 style="stroke"
                 strokeWidth={1.8}
@@ -581,10 +639,10 @@ export function PoolTableCanvas({
             ) : null}
 
             {/* Exact 1:1 swept physical body width (57.15 mm) of Cue Ball A along its path */}
-            {trajectories?.cueTrajectory && trajectories.cueTrajectory.length >= 2 ? (
+            {cuePathStr ? (
               <>
                 <Path
-                  path={buildPolylinePath(trajectories.cueTrajectory, viewport)}
+                  path={cuePathStr}
                   color="rgba(255, 255, 255, 0.16)"
                   style="stroke"
                   strokeWidth={Math.max(table.ballRadius * 2 * viewport.scalePxPerMm, 6.4)}
@@ -592,7 +650,7 @@ export function PoolTableCanvas({
                   strokeJoin="round"
                 />
                 <Path
-                  path={buildPolylinePath(trajectories.cueTrajectory, viewport)}
+                  path={cuePathStr}
                   color={THEME.colors.trajectoryCue}
                   style="stroke"
                   strokeWidth={1.6}
@@ -600,9 +658,9 @@ export function PoolTableCanvas({
               </>
             ) : null}
 
-            {trajectories?.tangentLine && trajectories.tangentLine.length >= 2 ? (
+            {tangentPathStr ? (
               <Path
-                path={buildPolylinePath(trajectories.tangentLine, viewport)}
+                path={tangentPathStr}
                 color="rgba(250, 204, 21, 0.72)"
                 style="stroke"
                 strokeWidth={1.5}
@@ -870,24 +928,36 @@ export function PoolTableCanvas({
           </View>
         </View>
       ) : null}
+      </View>
 
-      {/* Zoom & pan toolbar */}
-      <View style={styles.zoomControls}>
-        <Pressable testID="zoom-out-btn" style={styles.zoomBtn} onPress={handleZoomOut}>
-          <Text style={styles.zoomBtnText}>−</Text>
-        </Pressable>
-        <Pressable testID="zoom-reset-btn" style={styles.zoomValueBtn} onPress={handleResetView}>
-          <Text style={styles.zoomValueText}>{zoom.toFixed(1)}×</Text>
-        </Pressable>
-        <Pressable testID="zoom-in-btn" style={styles.zoomBtn} onPress={handleZoomIn}>
-          <Text style={styles.zoomBtnText}>+</Text>
-        </Pressable>
+      {/* External Zoom Toolbar below the table — NEVER covers pockets, balls, or C1–C4 labels */}
+      <View style={styles.toolbarRow}>
+        <Text numberOfLines={1} style={styles.toolbarHint}>
+          {toolbarHint}
+        </Text>
+        <View style={styles.zoomControls}>
+          <Pressable testID="zoom-out-btn" style={styles.zoomBtn} onPress={handleZoomOut}>
+            <Text style={styles.zoomBtnText}>−</Text>
+          </Pressable>
+          <Pressable testID="zoom-reset-btn" style={styles.zoomValueBtn} onPress={handleResetView}>
+            <Text style={styles.zoomValueText}>{zoom.toFixed(1)}×</Text>
+          </Pressable>
+          <Pressable testID="zoom-in-btn" style={styles.zoomBtn} onPress={handleZoomIn}>
+            <Text style={styles.zoomBtnText}>+</Text>
+          </Pressable>
+        </View>
       </View>
     </View>
   );
 }
 
+export const PoolTableCanvas = React.memo(PoolTableCanvasComponent);
+
 const styles = StyleSheet.create({
+  outerStack: {
+    width: "100%",
+    gap: 5,
+  },
   wrapper: {
     width: "100%",
     aspectRatio: 1.82,
@@ -961,18 +1031,28 @@ const styles = StyleSheet.create({
     color: "rgba(245, 230, 196, 0.78)",
     textAlign: "center",
   },
-  zoomControls: {
-    position: "absolute",
-    right: 8,
-    bottom: 8,
+  toolbarRow: {
     flexDirection: "row",
     alignItems: "center",
-    backgroundColor: "rgba(13, 17, 16, 0.84)",
+    justifyContent: "space-between",
+    gap: 8,
+    paddingHorizontal: 2,
+  },
+  toolbarHint: {
+    flex: 1,
+    fontSize: 10.5,
+    fontWeight: "600",
+    color: THEME.colors.textMuted,
+  },
+  zoomControls: {
+    flexDirection: "row",
+    alignItems: "center",
+    backgroundColor: THEME.colors.bgSurface,
     borderRadius: THEME.radius.full,
     borderWidth: 1,
     borderColor: THEME.colors.borderStrong,
-    paddingHorizontal: 4,
-    paddingVertical: 2,
+    paddingHorizontal: 3,
+    paddingVertical: 1,
     gap: 2,
   },
   zoomBtn: {

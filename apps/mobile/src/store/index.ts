@@ -14,6 +14,12 @@ export function createAppStore() {
       tableEditor: tableEditorReducer,
       analysis: analysisReducer,
     },
+    // Disable expensive deep-tree dev checks (took >100ms per drag action on Android emulator)
+    middleware: (getDefaultMiddleware) =>
+      getDefaultMiddleware({
+        serializableCheck: false,
+        immutableCheck: false,
+      }),
   });
 }
 

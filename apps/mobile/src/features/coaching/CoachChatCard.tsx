@@ -21,6 +21,8 @@ import {
 export type CoachChatCardProps = {
   readonly analysis: ShotAnalysisResponseApi;
   readonly selectedCandidateIndex: number;
+  readonly getAnalysisSnapshot?: () => ShotAnalysisResponseApi;
+  readonly contextLabel?: string;
 };
 
 type ChatEntry = CoachChatMessage & {
@@ -35,9 +37,11 @@ const QUICK_QUESTIONS: readonly string[] = [
   "Thế bi này nên tấn công hay chạy đạn?",
 ];
 
-export function CoachChatCard({
+function CoachChatCardComponent({
   analysis,
   selectedCandidateIndex,
+  getAnalysisSnapshot,
+  contextLabel,
 }: CoachChatCardProps) {
   const [question, setQuestion] = useState("");
   const [entries, setEntries] = useState<readonly ChatEntry[]>([]);
@@ -64,12 +68,13 @@ export function CoachChatCard({
     setLoading(true);
 
     try {
+      const activeAnalysis = getAnalysisSnapshot ? getAnalysisSnapshot() : analysis;
       const resp = await askBilliardsCoachOnBackend({
-        shotId: analysis.analysisId,
+        shotId: activeAnalysis.analysisId,
         question: text,
         selectedCandidateIndex,
         history: nextHistory,
-        analysis,
+        analysis: activeAnalysis,
       });
       setLastSource(resp.source);
       setEntries((prev) => [
@@ -104,7 +109,8 @@ export function CoachChatCard({
       </View>
 
       <Text style={styles.subtitle}>
-        Giải đáp chiến thuật bám sát dữ liệu Physics Engine cho PA {selectedCandidateIndex + 1}
+        {contextLabel ??
+          `Giải đáp chiến thuật bám sát dữ liệu Physics Engine cho PA ${selectedCandidateIndex + 1}`}
       </Text>
 
       {/* Quick one-tap Vietnamese tactical prompts */}
@@ -185,6 +191,8 @@ export function CoachChatCard({
     </SurfaceCard>
   );
 }
+
+export const CoachChatCard = React.memo(CoachChatCardComponent);
 
 const styles = StyleSheet.create({
   card: {

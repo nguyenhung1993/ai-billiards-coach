@@ -3,6 +3,7 @@ import { createAsyncThunk, createSlice, type PayloadAction } from "@reduxjs/tool
 import type { AnalysisSessionSummary } from "@/types/domain";
 
 const STORAGE_KEY = "@ai_billiards_coach/sessions_v1";
+const MAX_SAVED_SESSIONS = 12;
 
 export type HistoryState = {
   readonly sessions: AnalysisSessionSummary[];
@@ -49,6 +50,9 @@ const historySlice = createSlice({
       } else {
         state.sessions.unshift(incoming);
       }
+      if (state.sessions.length > MAX_SAVED_SESSIONS) {
+        state.sessions = state.sessions.slice(0, MAX_SAVED_SESSIONS);
+      }
       void persistSessions(state.sessions);
     },
     deleteSessionById(state, action: PayloadAction<string>) {
@@ -58,7 +62,7 @@ const historySlice = createSlice({
   },
   extraReducers: (builder) => {
     builder.addCase(loadSavedSessions.fulfilled, (state, action) => {
-      state.sessions = action.payload;
+      state.sessions = action.payload.slice(0, MAX_SAVED_SESSIONS);
       state.loaded = true;
     });
   },

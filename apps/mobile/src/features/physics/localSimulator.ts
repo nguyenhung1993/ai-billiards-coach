@@ -143,8 +143,8 @@ export function simulateShotLocal(params: {
     aimAngleRad,
     initialSpeedMmS,
   } = params;
-  const dt = params.dt ?? 0.004; // 250 Hz + continuous TOI -> ~2-4 ms per shot on mobile
-  const maxDurationSeconds = params.maxDurationSeconds ?? 7.5;
+  const dt = params.dt ?? 0.005; // 200 Hz + analytical continuous TOI -> ~1.5-2.5 ms per shot on mobile
+  const maxDurationSeconds = params.maxDurationSeconds ?? 6.5;
   const clampedSpin = clampSpinToSafeZone(params.spin.horizontal, params.spin.vertical);
   const speed0 = Math.max(0, Math.min(6000, initialSpeedMmS));
 
@@ -294,7 +294,42 @@ export function simulateShotLocal(params: {
 
   const maxSteps = Math.max(1, Math.ceil(maxDurationSeconds / dt));
   let elapsedS = 0;
-  const stride = 3;
+
+  // Collinear-aware trajectory recorder: preserves 100% of collision/cushion vertices
+  // while keeping total Skia polyline points compact (~12-45 pts instead of 400-600 pts).
+  const appendCompactPoint = (
+    traj: Point2D[],
+    x: number,
+    y: number,
+    forceVertex: boolean
+  ): boolean => {
+    const prev = traj[traj.length - 1]!;
+    const dx = x - prev.x;
+    const dy = y - prev.y;
+    const distSq = dx * dx + dy * dy;
+    if (distSq < (forceVertex ? 0.25 : 400.0)) {
+      return false;
+    }
+    const rx = Number(x.toFixed(1));
+    const ry = Number(y.toFixed(1));
+    if (!forceVertex && traj.length >= 2) {
+      const p0 = traj[traj.length - 2]!;
+      const ux = prev.x - p0.x;
+      const uy = prev.y - p0.y;
+      const uLen = Math.hypot(ux, uy);
+      const vLen = Math.sqrt(distSq);
+      if (uLen > 1e-3 && vLen > 1e-3) {
+        // Cross product sine of turn angle: replace intermediate collinear point in place
+        const sinTheta = Math.abs((ux * dy - uy * dx) / (uLen * vLen));
+        if (sinTheta < 0.025) {
+          traj[traj.length - 1] = { x: rx, y: ry };
+          return true;
+        }
+      }
+    }
+    traj.push({ x: rx, y: ry });
+    return true;
+  };
 
   for (let step = 1; step <= maxSteps; step += 1) {
     let maxSpeedSq = 0;
@@ -552,18 +587,16 @@ export function simulateShotLocal(params: {
 
     elapsedS = step * dt;
 
-    if (keyEvent || step % stride === 0) {
+    if (keyEvent || spinActive || step % 8 === 0) {
       const cx = px[cueIdx]!;
       const cy = py[cueIdx]!;
-      if ((cx - lastCueX) ** 2 + (cy - lastCueY) ** 2 > 4.0) {
-        cueTraj.push({ x: Number(cx.toFixed(1)), y: Number(cy.toFixed(1)) });
+      if (appendCompactPoint(cueTraj, cx, cy, keyEvent)) {
         lastCueX = cx;
         lastCueY = cy;
       }
       const ox = px[targetIdx]!;
       const oy = py[targetIdx]!;
-      if ((ox - lastObjX) ** 2 + (oy - lastObjY) ** 2 > 4.0) {
-        objTraj.push({ x: Number(ox.toFixed(1)), y: Number(oy.toFixed(1)) });
+      if (appendCompactPoint(objTraj, ox, oy, keyEvent)) {
         lastObjX = ox;
         lastObjY = oy;
       }
