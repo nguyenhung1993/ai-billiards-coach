@@ -9,6 +9,7 @@ import type {
 const detectedBallSchema = z.object({
   id: z.string(),
   type: z.enum(["cue", "solid", "stripe", "eight"]),
+  label: z.string().nullable().optional(),
   position: z.object({
     x: z.number(),
     y: z.number(),
@@ -39,6 +40,7 @@ export type DetectBallsPayload = {
   readonly tableHeightMm: number;
   readonly ballRadiusMm: number;
   readonly corners: CalibrationCorners;
+  readonly useGeminiVision?: boolean;
 };
 
 export type BallDetectionApiResult = {
@@ -62,6 +64,7 @@ export async function detectBallsOnBackend(
       tableHeightMm: payload.tableHeightMm,
       ballRadiusMm: payload.ballRadiusMm,
       corners: payload.corners,
+      ...(payload.useGeminiVision ? { useGeminiVision: true } : {}),
     });
 
     const parsed = detectionResponseSchema.parse(response.data);
@@ -72,11 +75,12 @@ export async function detectBallsOnBackend(
         lowConfidenceIds.push(item.id);
       }
       const label =
-        item.type === "cue"
+        item.label ??
+        (item.type === "cue"
           ? "A"
           : item.type === "eight"
             ? "8"
-            : String(idx + 1);
+            : String(idx + 1));
       return {
         id: item.id,
         type: item.type,

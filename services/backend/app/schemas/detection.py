@@ -9,6 +9,7 @@ from app.schemas.common import BallType, DEFAULT_BALL_RADIUS_MM, Point2D, TableS
 class DetectedBallSchema(BaseModel):
     id: str
     type: BallType
+    label: str | None = None
     position: Point2D
     radius: float = Field(gt=0)
     confidence: float = Field(ge=0.0, le=1.0)
@@ -27,6 +28,7 @@ class BallDetectionRequestSchema(BaseModel):
     table_height_mm: float | None = Field(default=None, gt=0, alias="tableHeightMm")
     ball_radius_mm: float = Field(default=DEFAULT_BALL_RADIUS_MM, gt=0, alias="ballRadiusMm")
     corners: CalibrationCornersSchema
+    use_gemini_vision: bool = Field(default=False, alias="useGeminiVision")
 
     model_config = {"populate_by_name": True}
 

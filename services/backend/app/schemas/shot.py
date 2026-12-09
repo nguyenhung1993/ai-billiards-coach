@@ -49,6 +49,18 @@ class ScoringWeightsSchema(BaseModel):
     risk: float = Field(default=0.10, ge=0.0, le=1.0)
 
 
+class TablePhysicsProfileSchema(BaseModel):
+    preset_key: str = Field(default="standard", alias="presetKey")
+    rolling_deceleration_mm_s2: float = Field(
+        default=420.0, ge=220.0, le=780.0, alias="rollingDecelerationMmS2"
+    )
+    cushion_restitution: float = Field(
+        default=0.78, ge=0.60, le=0.92, alias="cushionRestitution"
+    )
+
+    model_config = {"populate_by_name": True}
+
+
 class ShotAnalysisRequestSchema(BaseModel):
     session_id: str | None = Field(default=None, alias="sessionId")
     table: TableSchema
@@ -59,6 +71,7 @@ class ShotAnalysisRequestSchema(BaseModel):
     position_goal: PositionGoalSchema | None = Field(default=None, alias="positionGoal")
     constraints: ShotConstraintsSchema = Field(default_factory=ShotConstraintsSchema)
     weights: ScoringWeightsSchema | None = None
+    table_profile: TablePhysicsProfileSchema | None = Field(default=None, alias="tableProfile")
 
     model_config = {"populate_by_name": True}
 

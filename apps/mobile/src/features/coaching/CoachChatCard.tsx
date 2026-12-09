@@ -1,4 +1,4 @@
-import React, { useState } from "react";
+import React, { useEffect, useState } from "react";
 import {
   ActivityIndicator,
   Pressable,
@@ -23,6 +23,7 @@ export type CoachChatCardProps = {
   readonly selectedCandidateIndex: number;
   readonly getAnalysisSnapshot?: () => ShotAnalysisResponseApi;
   readonly contextLabel?: string;
+  readonly prefillQuestion?: string | null;
 };
 
 type ChatEntry = CoachChatMessage & {
@@ -42,12 +43,19 @@ function CoachChatCardComponent({
   selectedCandidateIndex,
   getAnalysisSnapshot,
   contextLabel,
+  prefillQuestion,
 }: CoachChatCardProps) {
   const [question, setQuestion] = useState("");
   const [entries, setEntries] = useState<readonly ChatEntry[]>([]);
   const [loading, setLoading] = useState(false);
   const [errorText, setErrorText] = useState<string | null>(null);
   const [lastSource, setLastSource] = useState<"gemini" | "physics-fallback" | null>(null);
+
+  useEffect(() => {
+    if (prefillQuestion && prefillQuestion.trim().length > 0) {
+      setQuestion(prefillQuestion);
+    }
+  }, [prefillQuestion]);
 
   const handleAsk = async (rawText?: string) => {
     const text = (rawText ?? question).trim();

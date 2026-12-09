@@ -12,10 +12,16 @@ import { SafeAreaView } from "react-native-safe-area-context";
 import { AppButton } from "@/components/AppButton";
 import { FeedbackBanner } from "@/components/FeedbackBanner";
 import { SurfaceCard } from "@/components/SurfaceCard";
+import {
+  TABLE_PHYSICS_PRESETS,
+  type TablePhysicsPresetKey,
+} from "@/constants/tableProfiles";
 import { THEME } from "@/constants/theme";
 import { checkBackendHealth } from "@/services/mediaApi";
 import { useAppDispatch, useAppSelector } from "@/store/hooks";
 import {
+  adjustTablePhysicsProfile,
+  selectTablePhysicsPreset,
   setDefaultTableSize,
   toggleCameraGuidance,
   toggleOfflineCalibrationFallback,
@@ -24,6 +30,11 @@ import {
 import { POOL_TABLE_PRESETS, type TableSizeKey } from "@/types/domain";
 
 const TABLE_SIZE_KEYS: readonly TableSizeKey[] = ["7ft", "8ft", "9ft"];
+const PHYSICS_PRESET_KEYS: readonly Exclude<TablePhysicsPresetKey, "custom">[] = [
+  "tournament_fast",
+  "standard",
+  "club_slow",
+];
 
 type HealthStatus =
   | { readonly state: "idle" }
@@ -97,6 +108,114 @@ export default function ProfileScreen() {
                 </Pressable>
               );
             })}
+          </View>
+        </SurfaceCard>
+
+        <SurfaceCard tone="default" style={styles.card}>
+          <Text style={styles.cardTitle}>Hiệu chuẩn mặt nỉ & độ nảy băng (Bàn thực tế)</Text>
+          <Text style={styles.cardHint}>
+            Tùy chỉnh theo bàn quán bạn đang chơi — áp dụng đồng bộ cho cả mô phỏng trực tiếp (Tự thử) và máy chủ AI.
+          </Text>
+          <View style={styles.sizeList}>
+            {PHYSICS_PRESET_KEYS.map((pKey) => {
+              const preset = TABLE_PHYSICS_PRESETS[pKey];
+              const isSelected = settings.tablePhysicsProfile.presetKey === pKey;
+              return (
+                <Pressable
+                  key={pKey}
+                  testID={`table-profile-${pKey}`}
+                  onPress={() => dispatch(selectTablePhysicsPreset(pKey))}
+                  style={[styles.sizeItem, isSelected ? styles.sizeItemActive : undefined]}
+                >
+                  <View style={styles.sizeHeader}>
+                    <Text
+                      style={[
+                        styles.sizeTitle,
+                        isSelected ? styles.sizeTitleActive : undefined,
+                      ]}
+                    >
+                      {preset.labelVi}
+                    </Text>
+                    <Text style={styles.sizeDims}>
+                      Nảy {(preset.cushionRestitution * 100).toFixed(0)}%
+                    </Text>
+                  </View>
+                  <Text style={styles.sizeDesc}>{preset.descriptionVi}</Text>
+                </Pressable>
+              );
+            })}
+          </View>
+
+          <View style={styles.tunerRow}>
+            <View style={styles.tunerInfo}>
+              <Text style={styles.switchLabel}>Độ trơn mặt nỉ (ma sát lăn)</Text>
+              <Text style={styles.switchHint}>
+                {settings.tablePhysicsProfile.rollingDecelerationMmS2} mm/s² (nhỏ hơn = nỉ trơn hơn)
+              </Text>
+            </View>
+            <View style={styles.stepperGroup}>
+              <Pressable
+                style={styles.stepperBtn}
+                onPress={() =>
+                  dispatch(
+                    adjustTablePhysicsProfile({
+                      rollingDecelerationMmS2:
+                        settings.tablePhysicsProfile.rollingDecelerationMmS2 - 30,
+                    })
+                  )
+                }
+              >
+                <Text style={styles.stepperBtnText}>Nhanh</Text>
+              </Pressable>
+              <Pressable
+                style={styles.stepperBtn}
+                onPress={() =>
+                  dispatch(
+                    adjustTablePhysicsProfile({
+                      rollingDecelerationMmS2:
+                        settings.tablePhysicsProfile.rollingDecelerationMmS2 + 30,
+                    })
+                  )
+                }
+              >
+                <Text style={styles.stepperBtnText}>Lì hơn</Text>
+              </Pressable>
+            </View>
+          </View>
+
+          <View style={styles.tunerRow}>
+            <View style={styles.tunerInfo}>
+              <Text style={styles.switchLabel}>Độ nảy cao su băng (Restitution)</Text>
+              <Text style={styles.switchHint}>
+                {(settings.tablePhysicsProfile.cushionRestitution * 100).toFixed(0)}% (bàn mới ~84%, bàn cũ ~70%)
+              </Text>
+            </View>
+            <View style={styles.stepperGroup}>
+              <Pressable
+                style={styles.stepperBtn}
+                onPress={() =>
+                  dispatch(
+                    adjustTablePhysicsProfile({
+                      cushionRestitution: settings.tablePhysicsProfile.cushionRestitution - 0.02,
+                    })
+                  )
+                }
+              >
+                <Text style={styles.stepperBtnText}>−2%</Text>
+              </Pressable>
+              <Pressable
+                style={styles.stepperBtn}
+                onPress={() =>
+                  dispatch(
+                    adjustTablePhysicsProfile({
+                      cushionRestitution: settings.tablePhysicsProfile.cushionRestitution + 0.02,
+                    })
+                  )
+                }
+              >
+                <Text style={styles.stepperBtnText}>+2%</Text>
+              </Pressable>
+            </View>
           </View>
         </SurfaceCard>
 
@@ -280,5 +399,35 @@ const styles = StyleSheet.create({
   divider: {
     height: 1,
     backgroundColor: THEME.colors.borderSubtle,
+  },
+  tunerRow: {
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "space-between",
+    gap: THEME.spacing.sm,
+    paddingTop: THEME.spacing.xs,
+    borderTopWidth: 1,
+    borderTopColor: THEME.colors.borderSubtle,
+  },
+  tunerInfo: {
+    flex: 1,
+    gap: 2,
+  },
+  stepperGroup: {
+    flexDirection: "row",
+    gap: 6,
+  },
+  stepperBtn: {
+    paddingHorizontal: 10,
+    paddingVertical: 6,
+    borderRadius: THEME.radius.sm,
+    backgroundColor: THEME.colors.bgElevated,
+    borderWidth: 1,
+    borderColor: THEME.colors.borderStrong,
+  },
+  stepperBtnText: {
+    fontSize: 11.5,
+    fontWeight: "700",
+    color: THEME.colors.neonGreen,
   },
 });

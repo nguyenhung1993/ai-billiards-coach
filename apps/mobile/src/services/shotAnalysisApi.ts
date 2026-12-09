@@ -1,5 +1,6 @@
 import { z } from "zod";
 import { apiClient, normalizeApiError } from "@/services/apiClient";
+import type { TablePhysicsProfile } from "@/constants/tableProfiles";
 import type {
   Ball,
   Point2D,
@@ -116,6 +117,7 @@ export type AnalyzeShotPayload = {
   readonly targetPocketId: string;
   readonly positionGoal?: PositionGoal | null;
   readonly constraints: ShotConstraints;
+  readonly tableProfile?: TablePhysicsProfile;
 };
 
 export async function analyzeShotOnBackend(

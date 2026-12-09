@@ -147,6 +147,8 @@ export function simulateShotLocal(params: {
   readonly dt?: number;
   readonly maxDurationSeconds?: number;
   readonly recordFrames?: boolean;
+  readonly rollingDecelerationMmS2?: number;
+  readonly cushionRestitution?: number;
 }): LocalSimulationOutcome {
   const {
     table,
@@ -157,6 +159,8 @@ export function simulateShotLocal(params: {
     aimAngleRad,
     initialSpeedMmS,
     recordFrames = false,
+    rollingDecelerationMmS2 = ROLLING_DECELERATION,
+    cushionRestitution = CUSHION_RESTITUTION,
   } = params;
   const dt = params.dt ?? 0.005; // 200 Hz + analytical continuous TOI -> ~1.5-2.5 ms per shot on mobile
   const maxDurationSeconds = params.maxDurationSeconds ?? 6.5;
@@ -273,7 +277,7 @@ export function simulateShotLocal(params: {
 
   const advanceSlice = (stepSlice: number) => {
     if (stepSlice <= 1e-12) return;
-    const decelStep = ROLLING_DECELERATION * stepSlice;
+    const decelStep = rollingDecelerationMmS2 * stepSlice;
     for (let idx = 0; idx < nBalls; idx += 1) {
       if (pocketed[idx]) continue;
       if (idx === cueIdx && spinActive) {
@@ -555,7 +559,7 @@ export function simulateShotLocal(params: {
             xi = minX;
             if (vxi < 0) {
               const ni = -vxi;
-              vxi = ni * CUSHION_RESTITUTION;
+              vxi = ni * cushionRestitution;
               vyi = vyi * 0.96 - spH * ENGLISH_CUSHION_DEFLECTION * ni;
               spH *= 0.45;
               hitCush = true;
@@ -564,7 +568,7 @@ export function simulateShotLocal(params: {
             xi = maxX;
             if (vxi > 0) {
               const ni = vxi;
-              vxi = -ni * CUSHION_RESTITUTION;
+              vxi = -ni * cushionRestitution;
               vyi = vyi * 0.96 + spH * ENGLISH_CUSHION_DEFLECTION * ni;
               spH *= 0.45;
               hitCush = true;
@@ -575,7 +579,7 @@ export function simulateShotLocal(params: {
             yi = minY;
             if (vyi < 0) {
               const ni = -vyi;
-              vyi = ni * CUSHION_RESTITUTION;
+              vyi = ni * cushionRestitution;
               vxi = vxi * 0.96 + spH * ENGLISH_CUSHION_DEFLECTION * ni;
               spH *= 0.45;
               hitCush = true;
@@ -584,7 +588,7 @@ export function simulateShotLocal(params: {
             yi = maxY;
             if (vyi > 0) {
               const ni = vyi;
-              vyi = -ni * CUSHION_RESTITUTION;
+              vyi = -ni * cushionRestitution;
               vxi = vxi * 0.96 - spH * ENGLISH_CUSHION_DEFLECTION * ni;
               spH *= 0.45;
               hitCush = true;

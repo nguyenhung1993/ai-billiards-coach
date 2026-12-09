@@ -73,9 +73,15 @@ export default function TableEditorScreen() {
     }
   }, [calibration, editor.table.id, dispatch]);
 
-  const runOpenCvDetection = async () => {
+  const runBallDetection = async (useGeminiVision = false) => {
     if (!calibration || !capturedPhoto?.backendImageId) return;
-    dispatch(setDetectionLoading("Đang nhận diện vị trí bi bằng OpenCV..."));
+    dispatch(
+      setDetectionLoading(
+        useGeminiVision
+          ? "Đang nhận diện bàn & số bi bằng Gemini Vision AI..."
+          : "Đang nhận diện vị trí bi bằng OpenCV..."
+      )
+    );
     try {
       const result = await detectBallsOnBackend({
         imageId: capturedPhoto.backendImageId,
@@ -84,6 +90,7 @@ export default function TableEditorScreen() {
         tableHeightMm: calibration.table.height,
         ballRadiusMm: calibration.table.ballRadius,
         corners: calibration.corners,
+        useGeminiVision,
       });
       dispatch(
         setDetectionSuccess({
@@ -119,7 +126,7 @@ export default function TableEditorScreen() {
       editor.balls.length === 0
     ) {
       autoDetectedForCalRef.current = calibration.calibrationId;
-      void runOpenCvDetection();
+      void runBallDetection(false);
     }
   }, [calibration, capturedPhoto?.backendImageId, editor.balls.length]);
 
@@ -282,14 +289,24 @@ export default function TableEditorScreen() {
                   style={styles.flexBtn}
                 />
                 {calibration && capturedPhoto?.backendImageId ? (
-                  <AppButton
-                    testID="detect-opencv-btn"
-                    label="Nhận diện OpenCV"
-                    onPress={() => void runOpenCvDetection()}
-                    variant="secondary"
-                    loading={isDetecting}
-                    style={styles.flexBtn}
-                  />
+                  <>
+                    <AppButton
+                      testID="detect-opencv-btn"
+                      label="OpenCV"
+                      onPress={() => void runBallDetection(false)}
+                      variant="secondary"
+                      loading={isDetecting}
+                      style={styles.flexBtn}
+                    />
+                    <AppButton
+                      testID="detect-gemini-vision-btn"
+                      label="Gemini AI"
+                      onPress={() => void runBallDetection(true)}
+                      variant="primary"
+                      loading={isDetecting}
+                      style={styles.flexBtn}
+                    />
+                  </>
                 ) : null}
               </View>
             </SurfaceCard>
@@ -402,6 +419,11 @@ export default function TableEditorScreen() {
               } else {
                 setIsPlacingGoalMode(false);
               }
+            }}
+            onApplyCustomGoal={(goal) => {
+              dispatch(setPositionGoalCenter(goal.center));
+              dispatch(setPositionGoalRadius(goal.radius));
+              setIsPlacingGoalMode(false);
             }}
             onChangeGoalRadius={(r) => dispatch(setPositionGoalRadius(r))}
             onTogglePlaceGoalMode={() => setIsPlacingGoalMode((prev) => !prev)}

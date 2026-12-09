@@ -4,6 +4,7 @@ import { FeedbackBanner } from "@/components/FeedbackBanner";
 import { StatusBadge, type BadgeTone } from "@/components/StatusBadge";
 import { THEME } from "@/constants/theme";
 import { CueTipDiagram } from "@/features/coaching/CueTipDiagram";
+import { buildDiamondFormulaForCandidate } from "@/features/coaching/diamondFormula";
 import type { ShotCandidateApi } from "@/services/shotAnalysisApi";
 
 export type ShotCandidateCardProps = {
@@ -85,6 +86,8 @@ export function ShotCandidateCard({
   isSelected,
   onSelect,
 }: ShotCandidateCardProps) {
+  const diamondFormula = buildDiamondFormulaForCandidate(candidate, tableWidth, tableHeight);
+
   return (
     <Pressable
       testID={`shot-candidate-card-${index}`}
@@ -178,6 +181,14 @@ export function ShotCandidateCard({
           />
         </View>
       </View>
+
+      {diamondFormula ? (
+        <View style={styles.formulaBox} testID="diamond-formula-box">
+          <Text style={styles.formulaTitle}>{diamondFormula.systemNameVi}</Text>
+          <Text style={styles.formulaMain}>{diamondFormula.formulaLineVi}</Text>
+          <Text style={styles.formulaRule}>{diamondFormula.mentalRuleVi}</Text>
+        </View>
+      ) : null}
 
       <Text style={styles.explanation}>{candidate.explanation}</Text>
 
@@ -309,6 +320,32 @@ const styles = StyleSheet.create({
     fontSize: 13,
     color: THEME.colors.textPrimary,
     lineHeight: 20,
+  },
+  formulaBox: {
+    backgroundColor: "rgba(250, 204, 21, 0.08)",
+    borderWidth: 1,
+    borderColor: "rgba(250, 204, 21, 0.35)",
+    borderRadius: THEME.radius.md,
+    padding: THEME.spacing.sm + 2,
+    gap: 3,
+  },
+  formulaTitle: {
+    fontSize: 11,
+    fontWeight: "800",
+    color: "#FACC15",
+    textTransform: "uppercase",
+    letterSpacing: 0.3,
+  },
+  formulaMain: {
+    fontSize: 12.5,
+    fontWeight: "700",
+    color: THEME.colors.textPrimary,
+    lineHeight: 18,
+  },
+  formulaRule: {
+    fontSize: 11.5,
+    color: THEME.colors.textSecondary,
+    lineHeight: 16,
   },
   warningList: {
     gap: THEME.spacing.xs + 2,

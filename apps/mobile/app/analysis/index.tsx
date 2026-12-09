@@ -37,6 +37,7 @@ export default function AnalysisScreen() {
   const session = useAppSelector((state) => state.session);
   const editor = useAppSelector((state) => state.tableEditor);
   const analysis = useAppSelector((state) => state.analysis);
+  const tableProfile = useAppSelector((state) => state.settings.tablePhysicsProfile);
 
   const abortRef = useRef<AbortController | null>(null);
   const hasStartedRef = useRef(false);
@@ -112,6 +113,7 @@ export default function AnalysisScreen() {
           targetPocketId: editor.targetPocketId,
           positionGoal: editor.positionGoal,
           constraints: analysis.constraints,
+          tableProfile,
         },
         controller.signal
       );

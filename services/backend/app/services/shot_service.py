@@ -122,7 +122,14 @@ class ShotService:
             else ScoringWeights()
         )
 
-        sim_config = SimulationConfig()
+        sim_config = (
+            SimulationConfig(
+                rolling_deceleration_mm_s2=request.table_profile.rolling_deceleration_mm_s2,
+                cushion_restitution=request.table_profile.cushion_restitution,
+            )
+            if request.table_profile is not None
+            else SimulationConfig()
+        )
         analysis = analyze_shot_position_play(
             table=physics_table,
             balls=physics_balls,

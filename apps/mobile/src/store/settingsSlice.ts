@@ -1,5 +1,11 @@
 import { createSlice, type PayloadAction } from "@reduxjs/toolkit";
 import { ENV_CONFIG } from "@/constants/env";
+import {
+  clampTablePhysicsProfile,
+  TABLE_PHYSICS_PRESETS,
+  type TablePhysicsPresetKey,
+  type TablePhysicsProfile,
+} from "@/constants/tableProfiles";
 import { setApiBaseUrl } from "@/services/apiClient";
 import type { TableSizeKey } from "@/types/domain";
 
@@ -8,6 +14,7 @@ export type SettingsState = {
   readonly apiBaseUrl: string;
   readonly showCameraGuidance: boolean;
   readonly preferOfflineCalibrationFallback: boolean;
+  readonly tablePhysicsProfile: TablePhysicsProfile;
 };
 
 const initialState: SettingsState = {
@@ -15,6 +22,7 @@ const initialState: SettingsState = {
   apiBaseUrl: ENV_CONFIG.defaultApiBaseUrl,
   showCameraGuidance: true,
   preferOfflineCalibrationFallback: true,
+  tablePhysicsProfile: TABLE_PHYSICS_PRESETS.standard,
 };
 
 const settingsSlice = createSlice({
@@ -37,6 +45,24 @@ const settingsSlice = createSlice({
     toggleOfflineCalibrationFallback(state) {
       state.preferOfflineCalibrationFallback = !state.preferOfflineCalibrationFallback;
     },
+    selectTablePhysicsPreset(
+      state,
+      action: PayloadAction<Exclude<TablePhysicsPresetKey, "custom">>
+    ) {
+      state.tablePhysicsProfile = TABLE_PHYSICS_PRESETS[action.payload];
+    },
+    adjustTablePhysicsProfile(
+      state,
+      action: PayloadAction<{
+        readonly rollingDecelerationMmS2?: number;
+        readonly cushionRestitution?: number;
+      }>
+    ) {
+      state.tablePhysicsProfile = clampTablePhysicsProfile(
+        action.payload.rollingDecelerationMmS2 ?? state.tablePhysicsProfile.rollingDecelerationMmS2,
+        action.payload.cushionRestitution ?? state.tablePhysicsProfile.cushionRestitution
+      );
+    },
   },
 });
 
@@ -45,6 +71,8 @@ export const {
   updateApiBaseUrl,
   toggleCameraGuidance,
   toggleOfflineCalibrationFallback,
+  selectTablePhysicsPreset,
+  adjustTablePhysicsProfile,
 } = settingsSlice.actions;
 
 export const settingsReducer = settingsSlice.reducer;

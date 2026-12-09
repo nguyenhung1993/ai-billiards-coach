@@ -16,6 +16,8 @@ export type ShotPlaybackParams = {
   readonly aimAngleRad: number | null;
   readonly speedMmS: number;
   readonly spin: LocalSpinInput;
+  readonly rollingDecelerationMmS2?: number;
+  readonly cushionRestitution?: number;
 };
 
 export type ShotPlaybackState = {
@@ -41,6 +43,8 @@ export function useShotPlayback(params: ShotPlaybackParams): ShotPlaybackState {
     aimAngleRad,
     speedMmS,
     spin,
+    rollingDecelerationMmS2,
+    cushionRestitution,
   } = params;
 
   const [isPlaying, setIsPlaying] = useState(false);
@@ -157,6 +161,8 @@ export function useShotPlayback(params: ShotPlaybackParams): ShotPlaybackState {
         initialSpeedMmS: speedMmS,
         spin,
         recordFrames: true,
+        ...(rollingDecelerationMmS2 !== undefined ? { rollingDecelerationMmS2 } : {}),
+        ...(cushionRestitution !== undefined ? { cushionRestitution } : {}),
       });
       const rec = sim.frames ?? [];
       if (rec.length < 2) {
@@ -182,6 +188,8 @@ export function useShotPlayback(params: ShotPlaybackParams): ShotPlaybackState {
     isPlaying,
     speedMmS,
     spin,
+    rollingDecelerationMmS2,
+    cushionRestitution,
     stepLoop,
     table,
     targetBallId,

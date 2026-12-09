@@ -11,6 +11,10 @@ import {
   type AutoBestPocketResult,
 } from "@/features/physics/autoBestPocket";
 import {
+  computeIdealPositionForNextBall,
+  type NextBallPositionResult,
+} from "@/features/physics/nextBallPosition";
+import {
   MAX_POSITION_GOAL_RADIUS_MM,
   MIN_POSITION_GOAL_RADIUS_MM,
   POCKET_LABELS_VI,
@@ -42,6 +46,7 @@ export type ShotConfigPanelProps = {
   readonly onSelectTargetBall: (ballId: string) => void;
   readonly onSelectPocket: (pocketId: string) => void;
   readonly onApplyGoalPreset: (preset: PositionGoalPresetKey) => void;
+  readonly onApplyCustomGoal?: (goal: PositionGoal) => void;
   readonly onChangeGoalRadius: (nextRadiusMm: number) => void;
   readonly onTogglePlaceGoalMode: () => void;
   readonly onAnalyzeShot: () => void;
@@ -61,11 +66,33 @@ export function ShotConfigPanel({
   onSelectTargetBall,
   onSelectPocket,
   onApplyGoalPreset,
+  onApplyCustomGoal,
   onChangeGoalRadius,
   onTogglePlaceGoalMode,
   onAnalyzeShot,
 }: ShotConfigPanelProps) {
   const [autoPocketAdvice, setAutoPocketAdvice] = useState<AutoBestPocketResult | null>(null);
+  const [selectedNextBallId, setSelectedNextBallId] = useState<string | null>(null);
+  const [nextBallAdvice, setNextBallAdvice] = useState<NextBallPositionResult | null>(null);
+
+  const nextBallCandidates = balls.filter(
+    (b) => b.id !== cueBallId && b.id !== targetBallId
+  );
+
+  const handleSelectNextBall = (nextId: string) => {
+    setSelectedNextBallId(nextId);
+    const res = computeIdealPositionForNextBall({
+      table,
+      balls,
+      cueBallId,
+      targetBallId,
+      nextBallId: nextId,
+    });
+    setNextBallAdvice(res);
+    if (res && onApplyCustomGoal) {
+      onApplyCustomGoal(res.goal);
+    }
+  };
 
   const canAnalyze =
     Boolean(cueBallId) &&
@@ -241,6 +268,38 @@ export function ShotConfigPanel({
           </View>
         ) : null}
 
+        {/* 2-Ball Run-Out Chain (Bi B -> Bi C) */}
+        {nextBallCandidates.length > 0 && onApplyCustomGoal ? (
+          <View style={styles.nextBallWrap}>
+            <Text style={styles.subLabel}>Chuỗi 2 bi (Ăn B → điều bi ăn tiếp bi nào?)</Text>
+            <View style={styles.chipWrap}>
+              {nextBallCandidates.map((ball, idx) => {
+                const active = ball.id === selectedNextBallId;
+                return (
+                  <Pressable
+                    key={`next-${ball.id}`}
+                    testID={`select-next-ball-${ball.id}`}
+                    onPress={() => handleSelectNextBall(ball.id)}
+                    style={[styles.chip, active ? styles.chipNeon : undefined]}
+                  >
+                    <Text style={[styles.chipText, active ? styles.chipTextNeon : undefined]}>
+                      Bi {ball.label ?? idx + 1}
+                    </Text>
+                  </Pressable>
+                );
+              })}
+            </View>
+            {nextBallAdvice ? (
+              <FeedbackBanner
+                testID="next-ball-chain-banner"
+                severity="info"
+                title={nextBallAdvice.headlineVi}
+                description={nextBallAdvice.detailVi}
+              />
+            ) : null}
+          </View>
+        ) : null}
+
         <AppButton
           testID="toggle-place-goal-btn"
           label={
@@ -398,5 +457,11 @@ const styles = StyleSheet.create({
     fontSize: 12,
     fontWeight: "700",
     color: THEME.colors.textPrimary,
+  },
+  nextBallWrap: {
+    gap: THEME.spacing.xs + 2,
+    paddingTop: THEME.spacing.xs,
+    borderTopWidth: 1,
+    borderTopColor: THEME.colors.borderSubtle,
   },
 });

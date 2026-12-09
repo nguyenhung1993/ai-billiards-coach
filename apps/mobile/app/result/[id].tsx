@@ -17,6 +17,7 @@ import { StatusBadge, type BadgeTone } from "@/components/StatusBadge";
 import { SurfaceCard } from "@/components/SurfaceCard";
 import { THEME } from "@/constants/theme";
 import { CoachChatCard } from "@/features/coaching/CoachChatCard";
+import { RealShotReviewCard } from "@/features/coaching/RealShotReviewCard";
 import { SandboxControlCard } from "@/features/coaching/SandboxControlCard";
 import { ShotCandidateCard } from "@/features/coaching/ShotCandidateCard";
 import {
@@ -67,6 +68,7 @@ export default function ResultDetailScreen() {
   const editor = useAppSelector((state) => state.tableEditor);
   const analysisState = useAppSelector((state) => state.analysis);
   const sessions = useAppSelector((state) => state.history.sessions);
+  const tableProfile = useAppSelector((state) => state.settings.tablePhysicsProfile);
 
   const [loadingRemote, setLoadingRemote] = useState(false);
   const [remoteError, setRemoteError] = useState<string | null>(null);
@@ -74,6 +76,7 @@ export default function ResultDetailScreen() {
   const [showTechnicalDetails, setShowTechnicalDetails] = useState(false);
   const [isSandboxMode, setIsSandboxMode] = useState(false);
   const [isDraggingTip, setIsDraggingTip] = useState(false);
+  const [coachPrefillQuestion, setCoachPrefillQuestion] = useState<string | null>(null);
   const [sandboxAimRad, setSandboxAimRad] = useState<number>(0);
   const [sandboxSpin, setSandboxSpin] = useState<LocalSpinInput>({ horizontal: 0, vertical: 0 });
   const [sandboxSpeed, setSandboxSpeed] = useState<number>(2850);
@@ -165,6 +168,8 @@ export default function ResultDetailScreen() {
     aimAngleRad: playbackAimRad,
     speedMmS: isSandboxMode ? sandboxSpeed : playbackSpeedForCandidate,
     spin: playbackSpin,
+    rollingDecelerationMmS2: tableProfile.rollingDecelerationMmS2,
+    cushionRestitution: tableProfile.cushionRestitution,
   });
 
   const seedSandboxFromCurrent = useCallback(() => {
@@ -207,6 +212,8 @@ export default function ResultDetailScreen() {
       aimAngleRad: sandboxAimRad,
       initialSpeedMmS: sandboxSpeed,
       spin: sandboxSpin,
+      rollingDecelerationMmS2: tableProfile.rollingDecelerationMmS2,
+      cushionRestitution: tableProfile.cushionRestitution,
     });
   }, [
     isSandboxMode,
@@ -218,6 +225,8 @@ export default function ResultDetailScreen() {
     sandboxAimRad,
     sandboxSpeed,
     sandboxSpin,
+    tableProfile.rollingDecelerationMmS2,
+    tableProfile.cushionRestitution,
   ]);
 
   // Keep latest sandbox state in a ref so CoachChatCard NEVER re-renders on every drag frame.
@@ -673,11 +682,28 @@ export default function ResultDetailScreen() {
           </View>
         )}
 
-        {/* 4. Interactive Gemini AI Coach Q&A grounded in Physics Engine (or active Sandbox shot!) */}
+        {/* 4. Real-Shot Post-Stroke Error Review (compares real table shot vs AI simulation) */}
+        <RealShotReviewCard
+          isIndirectRail={
+            isSandboxMode
+              ? (sandboxSim?.railContactPoints.length ?? 0) > 0
+              : (activeCandidate?.railContactPoints?.length ?? 0) > 0
+          }
+          usesEnglish={
+            isSandboxMode
+              ? Math.abs(sandboxSpin.horizontal) >= 0.22
+              : Math.abs(activeCandidate?.spin.horizontal ?? 0) >= 0.22
+          }
+          tableProfile={tableProfile}
+          onAskCoachWithError={(q) => setCoachPrefillQuestion(q)}
+        />
+
+        {/* 5. Interactive Gemini AI Coach Q&A grounded in Physics Engine (or active Sandbox shot!) */}
         <CoachChatCard
           analysis={resolvedResult}
           selectedCandidateIndex={isSandboxMode ? 0 : activeIndex}
           getAnalysisSnapshot={getCoachAnalysisSnapshot}
+          prefillQuestion={coachPrefillQuestion}
           contextLabel={
             isSandboxMode
               ? "Hỏi HLV AI nhận xét riêng về đường ngắm & phê bạn đang tự thử"

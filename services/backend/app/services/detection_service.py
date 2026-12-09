@@ -9,6 +9,7 @@ from app.schemas.detection import (
 from app.services.storage import ImageStorage
 from app.vision.calibration.perspective import Point2DData, validate_corners
 from app.vision.detection.ball_detector import detect_balls_from_original_image
+from app.vision.detection.gemini_ball_detector import detect_balls_with_gemini_vision
 from app.vision.preprocessing.quality import decode_image_bytes
 
 
@@ -42,13 +43,39 @@ class DetectionService:
         ]
         validate_corners(corners, image_width=img_w, image_height=img_h)
 
-        result = detect_balls_from_original_image(
-            image_bgr=image_bgr,
-            corners=corners,
-            table_width_mm=width_mm,
-            table_height_mm=height_mm,
-            ball_radius_mm=request.ball_radius_mm,
-        )
+        labels_by_id: dict[str, str] = {}
+        detection_method = "opencv-hough-contour"
+        extra_warnings: list[str] = []
+
+        if request.use_gemini_vision:
+            gemini_out = detect_balls_with_gemini_vision(
+                image_bgr=image_bgr,
+                corners=corners,
+                table_width_mm=width_mm,
+                table_height_mm=height_mm,
+                ball_radius_mm=request.ball_radius_mm,
+            )
+            if gemini_out is not None and len(gemini_out[0].balls) > 0:
+                result, labels_by_id, detection_method = gemini_out
+            else:
+                extra_warnings.append(
+                    "Gemini Vision chưa khả dụng hoặc không trả kết quả — đã tự động chuyển về OpenCV."
+                )
+                result = detect_balls_from_original_image(
+                    image_bgr=image_bgr,
+                    corners=corners,
+                    table_width_mm=width_mm,
+                    table_height_mm=height_mm,
+                    ball_radius_mm=request.ball_radius_mm,
+                )
+        else:
+            result = detect_balls_from_original_image(
+                image_bgr=image_bgr,
+                corners=corners,
+                table_width_mm=width_mm,
+                table_height_mm=height_mm,
+                ball_radius_mm=request.ball_radius_mm,
+            )
 
         return BallDetectionResponseSchema(
             imageId=request.image_id,
@@ -58,6 +85,7 @@ class DetectionService:
                 DetectedBallSchema(
                     id=b.ball_id,
                     type=b.ball_type,
+                    label=labels_by_id.get(b.ball_id),
                     position={"x": b.position_mm.x, "y": b.position_mm.y},
                     radius=b.radius_mm,
                     confidence=b.confidence,
@@ -70,6 +98,6 @@ class DetectionService:
             ],
             rawCandidateCount=result.raw_candidate_count,
             filteredDuplicateCount=result.filtered_duplicate_count,
-            detectionMethod="opencv-hough-contour",
-            warnings=result.warnings,
+            detectionMethod=detection_method,
+            warnings=[*extra_warnings, *result.warnings],
         )
