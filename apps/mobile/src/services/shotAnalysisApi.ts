@@ -173,6 +173,7 @@ export async function askBilliardsCoachOnBackend(params: {
   readonly question: string;
   readonly selectedCandidateIndex: number;
   readonly history?: readonly CoachChatMessage[];
+  readonly analysis?: ShotAnalysisResponseApi;
 }): Promise<CoachChatResponseApi> {
   try {
     const response = await apiClient.post<unknown>(
@@ -181,6 +182,7 @@ export async function askBilliardsCoachOnBackend(params: {
         question: params.question,
         selectedCandidateIndex: params.selectedCandidateIndex,
         history: params.history ?? [],
+        ...(params.analysis ? { analysis: params.analysis } : {}),
       }
     );
     return coachChatResponseSchema.parse(response.data);

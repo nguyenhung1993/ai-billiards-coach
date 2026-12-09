@@ -305,7 +305,7 @@ export default function ResultDetailScreen() {
 
         {/* 4. Interactive Gemini AI Coach Q&A grounded in Physics Engine results */}
         <CoachChatCard
-          analysisId={resolvedResult.analysisId}
+          analysis={resolvedResult}
           selectedCandidateIndex={activeIndex}
         />
 

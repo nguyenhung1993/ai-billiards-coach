@@ -15,10 +15,11 @@ import type { ApiErrorInfo } from "@/services/apiClient";
 import {
   askBilliardsCoachOnBackend,
   type CoachChatMessage,
+  type ShotAnalysisResponseApi,
 } from "@/services/shotAnalysisApi";
 
 export type CoachChatCardProps = {
-  readonly analysisId: string;
+  readonly analysis: ShotAnalysisResponseApi;
   readonly selectedCandidateIndex: number;
 };
 
@@ -35,7 +36,7 @@ const QUICK_QUESTIONS: readonly string[] = [
 ];
 
 export function CoachChatCard({
-  analysisId,
+  analysis,
   selectedCandidateIndex,
 }: CoachChatCardProps) {
   const [question, setQuestion] = useState("");
@@ -64,10 +65,11 @@ export function CoachChatCard({
 
     try {
       const resp = await askBilliardsCoachOnBackend({
-        shotId: analysisId,
+        shotId: analysis.analysisId,
         question: text,
         selectedCandidateIndex,
         history: nextHistory,
+        analysis,
       });
       setLastSource(resp.source);
       setEntries((prev) => [

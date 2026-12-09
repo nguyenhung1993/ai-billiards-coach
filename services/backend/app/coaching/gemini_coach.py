@@ -197,33 +197,50 @@ def ask_billiards_coach(
         )
 
         client = genai.Client(api_key=api_key)
-        model_name = settings.gemini_model.strip() or "gemini-4-hydrogen"
-        interaction = client.interactions.create(
-            model=model_name,
-            input=prompt,
-            system_instruction=COACH_SYSTEM_INSTRUCTION_VI,
-            generation_config={
-                "temperature": 0.35,
-                "max_output_tokens": 550,
-            },
-            store=False,
-            timeout=25.0,
-        )
-        text = (interaction.output_text or "").strip()
-        if not text:
-            raise ValueError("Gemini returned empty output_text")
+        configured_model = settings.gemini_model.strip() or "gemini-4-hydrogen"
+        candidate_models: list[str] = []
+        for m in (configured_model, "gemini-4-hydrogen", "gemini-3.5-flash-lite", "gemini-3.1-flash-lite"):
+            if m and m not in candidate_models:
+                candidate_models.append(m)
 
-        return CoachChatResponseSchema(
-            answer=text,
-            source="gemini",
-            model=model_name,
-            note=None,
-        )
+        last_err: Exception | None = None
+        for model_name in candidate_models:
+            try:
+                interaction = client.interactions.create(
+                    model=model_name,
+                    input=prompt,
+                    system_instruction=COACH_SYSTEM_INSTRUCTION_VI,
+                    generation_config={
+                        "temperature": 0.35,
+                        "max_output_tokens": 550,
+                    },
+                    store=False,
+                    timeout=18.0,
+                )
+                text = (interaction.output_text or "").strip()
+                if text:
+                    return CoachChatResponseSchema(
+                        answer=text,
+                        source="gemini",
+                        model=model_name,
+                        note=None,
+                    )
+            except Exception as model_exc:  # noqa: BLE001
+                last_err = model_exc
+                logger.warning("Gemini model '%s' failed: %s", model_name, model_exc)
+                continue
+
+        if last_err is not None:
+            raise last_err
+        raise ValueError("Gemini returned empty output_text")
     except Exception as exc:  # noqa: BLE001
-        logger.warning("Gemini coach call fell back to deterministic coaching: %s", exc)
+        err_tag = type(exc).__name__
+        logger.warning("Gemini coach call fell back to deterministic coaching (%s): %s", err_tag, exc)
         return _deterministic_coach_fallback(
             analysis=analysis,
             question=question,
             selected_index=selected_candidate_index,
-            fallback_note="Gemini AI tạm thời bận hoặc quá hạn mức — đang hiển thị tư vấn trực tiếp từ Physics Engine.",
+            fallback_note=(
+                f"Gemini AI tạm thời chưa phản hồi ({err_tag}) — đang hiển thị tư vấn trực tiếp từ Physics Engine."
+            ),
         )

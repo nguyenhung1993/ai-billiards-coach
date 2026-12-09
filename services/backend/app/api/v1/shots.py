@@ -76,10 +76,13 @@ def coach_chat_for_shot(
     try:
         analysis = service.get_by_id(shot_id)
     except ShotNotFoundError as exc:
-        raise HTTPException(
-            status_code=status.HTTP_404_NOT_FOUND,
-            detail={"code": "SHOT_NOT_FOUND", "message": str(exc)},
-        ) from exc
+        if payload.analysis is not None:
+            analysis = payload.analysis
+        else:
+            raise HTTPException(
+                status_code=status.HTTP_404_NOT_FOUND,
+                detail={"code": "SHOT_NOT_FOUND", "message": str(exc)},
+            ) from exc
     return ask_billiards_coach(
         analysis=analysis,
         question=payload.question,

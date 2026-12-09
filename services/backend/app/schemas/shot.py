@@ -173,6 +173,7 @@ class CoachChatRequestSchema(BaseModel):
     question: str = Field(min_length=2, max_length=500)
     selected_candidate_index: int = Field(default=0, ge=0, le=5, alias="selectedCandidateIndex")
     history: list[CoachChatMessageSchema] = Field(default_factory=list, max_length=8)
+    analysis: ShotAnalysisResponseSchema | None = None
 
     model_config = {"populate_by_name": True}
 
