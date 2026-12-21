@@ -100,6 +100,7 @@ export default function HomeScreen() {
   return (
     <SafeAreaView style={styles.safeArea} edges={["top"]}>
       <ScrollView
+        style={styles.scroll}
         contentContainerStyle={styles.scrollContent}
         showsVerticalScrollIndicator={false}
       >
@@ -218,7 +219,12 @@ export default function HomeScreen() {
 const styles = StyleSheet.create({
   safeArea: {
     flex: 1,
+    minHeight: 0,
     backgroundColor: THEME.colors.bgPrimary,
+  },
+  scroll: {
+    flex: 1,
+    minHeight: 0,
   },
   scrollContent: {
     padding: THEME.spacing.lg,

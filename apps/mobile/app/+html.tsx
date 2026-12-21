@@ -39,13 +39,39 @@ export default function RootHtml({ children }: PropsWithChildren) {
                 src: url("/fonts/Ionicons.ttf") format("truetype");
                 font-display: block;
               }
-              html, body, #root {
+              html, body {
                 background-color: #070A09;
                 margin: 0;
                 padding: 0;
+                width: 100%;
                 height: 100%;
+                height: 100dvh;
+                overflow: hidden;
                 overscroll-behavior-y: none;
                 -webkit-tap-highlight-color: transparent;
+              }
+              #root {
+                display: flex;
+                flex-direction: column;
+                width: 100%;
+                height: 100%;
+                min-height: 0;
+                overflow: hidden;
+                background-color: #070A09;
+              }
+              ::-webkit-scrollbar {
+                width: 6px;
+                height: 6px;
+              }
+              ::-webkit-scrollbar-track {
+                background: #0A0E0D;
+              }
+              ::-webkit-scrollbar-thumb {
+                background: #22302A;
+                border-radius: 999px;
+              }
+              ::-webkit-scrollbar-thumb:hover {
+                background: #22FF88;
               }
             `,
           }}

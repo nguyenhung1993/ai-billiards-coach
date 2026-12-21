@@ -1,5 +1,6 @@
 import React, { useCallback, useEffect, useMemo, useState } from "react";
 import {
+  Platform,
   Pressable,
   ScrollView,
   StyleSheet,
@@ -174,9 +175,9 @@ export default function PracticeTabScreen() {
 
   // Interactive Drill Practice View
   if (activeDrill && simOutcome) {
-    return (
-      <SafeAreaView style={styles.safeArea} edges={["top"]}>
-        <View style={styles.pinnedTop}>
+    const isWeb = Platform.OS === "web";
+    const drillTopBlock = (
+      <View style={styles.pinnedTop}>
           <View style={styles.drillTopRow}>
             <Pressable
               testID="drill-back-btn"
@@ -269,13 +270,20 @@ export default function PracticeTabScreen() {
             </Pressable>
           </View>
         </View>
+    );
+
+    return (
+      <SafeAreaView style={styles.safeArea} edges={["top"]}>
+        {!isWeb ? drillTopBlock : null}
 
         <ScrollView
           style={styles.scroll}
-          contentContainerStyle={styles.scrollContent}
+          contentContainerStyle={isWeb ? styles.webScrollContent : styles.scrollContent}
           showsVerticalScrollIndicator={false}
           scrollEnabled={!isDraggingTip}
         >
+          {isWeb ? drillTopBlock : null}
+          <View style={isWeb ? styles.webInnerPad : styles.nativeInnerWrap}>
           {grade ? (
             <FeedbackBanner
               testID="drill-grade-banner"
@@ -332,6 +340,7 @@ export default function PracticeTabScreen() {
             onResetToBaseline={() => startDrill(activeDrill)}
             onTipDragStateChange={setIsDraggingTip}
           />
+          </View>
         </ScrollView>
       </SafeAreaView>
     );
@@ -399,6 +408,7 @@ export default function PracticeTabScreen() {
 const styles = StyleSheet.create({
   safeArea: {
     flex: 1,
+    minHeight: 0,
     backgroundColor: THEME.colors.bgPrimary,
   },
   pinnedTop: {
@@ -499,11 +509,22 @@ const styles = StyleSheet.create({
   },
   scroll: {
     flex: 1,
+    minHeight: 0,
   },
   scrollContent: {
     padding: THEME.spacing.md,
     gap: THEME.spacing.sm + 2,
     paddingBottom: THEME.spacing.xxxl,
+  },
+  webScrollContent: {
+    paddingBottom: THEME.spacing.xxxl,
+  },
+  webInnerPad: {
+    padding: THEME.spacing.md,
+    gap: THEME.spacing.sm + 2,
+  },
+  nativeInnerWrap: {
+    gap: THEME.spacing.sm + 2,
   },
   catalogContent: {
     padding: THEME.spacing.md,

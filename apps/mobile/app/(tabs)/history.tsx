@@ -108,6 +108,7 @@ export default function HistoryScreen() {
       </View>
 
       <FlatList
+        style={styles.list}
         data={[...sessions]}
         keyExtractor={(item) => item.id}
         contentContainerStyle={styles.listContent}
@@ -200,7 +201,12 @@ export default function HistoryScreen() {
 const styles = StyleSheet.create({
   safeArea: {
     flex: 1,
+    minHeight: 0,
     backgroundColor: THEME.colors.bgPrimary,
+  },
+  list: {
+    flex: 1,
+    minHeight: 0,
   },
   header: {
     paddingHorizontal: THEME.spacing.lg,

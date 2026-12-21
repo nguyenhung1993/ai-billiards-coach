@@ -1,6 +1,7 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   ActivityIndicator,
+  Platform,
   Pressable,
   ScrollView,
   StyleSheet,
@@ -379,11 +380,10 @@ export default function ResultDetailScreen() {
 
   const pocketLabel =
     POCKET_LABELS_VI[resolvedResult.targetPocketId] ?? resolvedResult.targetPocketId;
+  const isWeb = Platform.OS === "web";
 
-  return (
-    <SafeAreaView style={styles.safeArea} edges={["bottom"]}>
-      {/* Pinned Top Section (outside ScrollView so Android Skia TextureView NEVER clips/blanks) */}
-      <View style={styles.pinnedTop}>
+  const topTableSection = (
+    <View style={styles.pinnedTop}>
         {/* Compact Header */}
         <View style={styles.headerRow}>
           <View style={styles.headerText}>
@@ -627,14 +627,22 @@ export default function ResultDetailScreen() {
           </Pressable>
         </View>
       </View>
+  );
+
+  return (
+    <SafeAreaView style={styles.safeArea} edges={["bottom"]}>
+      {/* On Native Android keep Skia outside ScrollView; on Web scroll full page smoothly */}
+      {!isWeb ? topTableSection : null}
 
       {/* Scrollable Coaching Details Area */}
       <ScrollView
         style={styles.detailsScroll}
-        contentContainerStyle={styles.content}
+        contentContainerStyle={isWeb ? styles.webScrollContent : styles.content}
         showsVerticalScrollIndicator={false}
         scrollEnabled={!isDraggingTip}
       >
+        {isWeb ? topTableSection : null}
+        <View style={isWeb ? styles.webInnerPad : styles.nativeInnerWrap}>
         {isSandboxMode && sandboxSim ? (
           <SandboxControlCard
             aimAngleRad={sandboxAimRad}
@@ -791,6 +799,7 @@ export default function ResultDetailScreen() {
             style={styles.flexBtn}
           />
         </View>
+        </View>
       </ScrollView>
     </SafeAreaView>
   );
@@ -799,6 +808,7 @@ export default function ResultDetailScreen() {
 const styles = StyleSheet.create({
   safeArea: {
     flex: 1,
+    minHeight: 0,
     backgroundColor: THEME.colors.bgPrimary,
   },
   centerScreen: {
@@ -824,11 +834,22 @@ const styles = StyleSheet.create({
   },
   detailsScroll: {
     flex: 1,
+    minHeight: 0,
   },
   content: {
     padding: THEME.spacing.md,
     gap: THEME.spacing.sm + 2,
     paddingBottom: THEME.spacing.xxxl,
+  },
+  webScrollContent: {
+    paddingBottom: THEME.spacing.xxxl,
+  },
+  webInnerPad: {
+    padding: THEME.spacing.md,
+    gap: THEME.spacing.sm + 2,
+  },
+  nativeInnerWrap: {
+    gap: THEME.spacing.sm + 2,
   },
   headerRow: {
     flexDirection: "row",

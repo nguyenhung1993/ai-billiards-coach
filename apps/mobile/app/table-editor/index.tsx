@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { Pressable, ScrollView, StyleSheet, Text, View } from "react-native";
+import { Platform, Pressable, ScrollView, StyleSheet, Text, View } from "react-native";
 import { useFocusEffect, useRouter } from "expo-router";
 import { SafeAreaView } from "react-native-safe-area-context";
 import { Ionicons } from "@expo/vector-icons";
@@ -142,99 +142,109 @@ export default function TableEditorScreen() {
 
   const preset = POOL_TABLE_PRESETS[editor.table.sizeKey];
   const isDetecting = editor.detectionState.status === "loading";
+  const isWeb = Platform.OS === "web";
 
-  return (
-    <SafeAreaView style={styles.safeArea} edges={["bottom"]}>
-      {/* Pinned Table Canvas & Mode Bar outside ScrollView so Skia never blanks on Android */}
-      <View style={styles.pinnedTop}>
-        {/* Top Table Summary & Undo/Redo Bar */}
-        <View style={styles.topRow}>
-          <View style={styles.topInfo}>
-            <Text style={styles.tableHeading}>{preset.displayName}</Text>
-            <Text style={styles.tableSub}>
-              {editor.table.width} × {editor.table.height} mm • {editor.balls.length} bi trên bàn
-            </Text>
-          </View>
-          <View style={styles.undoRedoRow}>
-            <Pressable
-              testID="undo-btn"
-              disabled={editor.undoStack.length === 0}
-              onPress={() => dispatch(undoBalls())}
-              style={[
-                styles.iconActionBtn,
-                editor.undoStack.length === 0 ? styles.disabledBtn : undefined,
-              ]}
-            >
-              <Ionicons name="arrow-undo" size={18} color={THEME.colors.textPrimary} />
-            </Pressable>
-            <Pressable
-              testID="redo-btn"
-              disabled={editor.redoStack.length === 0}
-              onPress={() => dispatch(redoBalls())}
-              style={[
-                styles.iconActionBtn,
-                editor.redoStack.length === 0 ? styles.disabledBtn : undefined,
-              ]}
-            >
-              <Ionicons name="arrow-redo" size={18} color={THEME.colors.textPrimary} />
-            </Pressable>
-          </View>
+  const topTableBlock = (
+    <View style={styles.pinnedTop}>
+      {/* Top Table Summary & Undo/Redo Bar */}
+      <View style={styles.topRow}>
+        <View style={styles.topInfo}>
+          <Text style={styles.tableHeading}>{preset.displayName}</Text>
+          <Text style={styles.tableSub}>
+            {editor.table.width} × {editor.table.height} mm • {editor.balls.length} bi trên bàn
+          </Text>
         </View>
-
-        {/* Reusable React Native Skia PoolTableCanvas */}
-        <PoolTableCanvas
-          table={editor.table}
-          balls={editor.balls}
-          lowConfidenceIds={editor.lowConfidenceIds}
-          selectedBallId={editor.selectedBallId}
-          cueBallId={editor.cueBallId}
-          targetBallId={editor.targetBallId}
-          targetPocketId={editor.targetPocketId}
-          positionGoal={editor.positionGoal}
-          interactionMode={isPlacingGoalMode ? "place-goal" : "edit-balls"}
-          isActive={isScreenFocused}
-          onSelectBall={(id) => dispatch(selectBall(id))}
-          onBeginDragBall={() => dispatch(beginBallDrag())}
-          onMoveBall={(ballId, position) =>
-            dispatch(moveBallPosition({ ballId, position }))
-          }
-          onSelectPocket={(pocketId) => dispatch(setTargetPocket(pocketId))}
-          onMovePositionGoal={(center) => {
-            dispatch(setPositionGoalCenter(center));
-          }}
-        />
-
-        {/* Mode Switcher Tabs: 1. Chỉnh vị trí bi | 2. Cấu hình cú đánh */}
-        <View style={styles.tabBar}>
+        <View style={styles.undoRedoRow}>
           <Pressable
-            testID="tab-balls"
-            onPress={() => {
-              setActiveTab("balls");
-              setIsPlacingGoalMode(false);
-            }}
-            style={[styles.tabBtn, activeTab === "balls" ? styles.tabBtnActive : undefined]}
+            testID="undo-btn"
+            disabled={editor.undoStack.length === 0}
+            onPress={() => dispatch(undoBalls())}
+            style={[
+              styles.iconActionBtn,
+              editor.undoStack.length === 0 ? styles.disabledBtn : undefined,
+            ]}
           >
-            <Text
-              style={[styles.tabText, activeTab === "balls" ? styles.tabTextActive : undefined]}
-            >
-              1. Vị trí bi ({editor.balls.length})
-            </Text>
+            <Ionicons name="arrow-undo" size={18} color={THEME.colors.textPrimary} />
           </Pressable>
           <Pressable
-            testID="tab-shot"
-            onPress={() => setActiveTab("shot")}
-            style={[styles.tabBtn, activeTab === "shot" ? styles.tabBtnActive : undefined]}
+            testID="redo-btn"
+            disabled={editor.redoStack.length === 0}
+            onPress={() => dispatch(redoBalls())}
+            style={[
+              styles.iconActionBtn,
+              editor.redoStack.length === 0 ? styles.disabledBtn : undefined,
+            ]}
           >
-            <Text
-              style={[styles.tabText, activeTab === "shot" ? styles.tabTextActive : undefined]}
-            >
-              2. Cấu hình cú đánh
-            </Text>
+            <Ionicons name="arrow-redo" size={18} color={THEME.colors.textPrimary} />
           </Pressable>
         </View>
       </View>
 
-      <ScrollView style={styles.controlsScroll} contentContainerStyle={styles.content}>
+      {/* Reusable PoolTableCanvas (Skia on Native, crisp SVG on Web) */}
+      <PoolTableCanvas
+        table={editor.table}
+        balls={editor.balls}
+        lowConfidenceIds={editor.lowConfidenceIds}
+        selectedBallId={editor.selectedBallId}
+        cueBallId={editor.cueBallId}
+        targetBallId={editor.targetBallId}
+        targetPocketId={editor.targetPocketId}
+        positionGoal={editor.positionGoal}
+        interactionMode={isPlacingGoalMode ? "place-goal" : "edit-balls"}
+        isActive={isScreenFocused}
+        onSelectBall={(id) => dispatch(selectBall(id))}
+        onBeginDragBall={() => dispatch(beginBallDrag())}
+        onMoveBall={(ballId, position) =>
+          dispatch(moveBallPosition({ ballId, position }))
+        }
+        onSelectPocket={(pocketId) => dispatch(setTargetPocket(pocketId))}
+        onMovePositionGoal={(center) => {
+          dispatch(setPositionGoalCenter(center));
+        }}
+      />
+
+      {/* Mode Switcher Tabs: 1. Chỉnh vị trí bi | 2. Cấu hình cú đánh */}
+      <View style={styles.tabBar}>
+        <Pressable
+          testID="tab-balls"
+          onPress={() => {
+            setActiveTab("balls");
+            setIsPlacingGoalMode(false);
+          }}
+          style={[styles.tabBtn, activeTab === "balls" ? styles.tabBtnActive : undefined]}
+        >
+          <Text
+            style={[styles.tabText, activeTab === "balls" ? styles.tabTextActive : undefined]}
+          >
+            1. Vị trí bi ({editor.balls.length})
+          </Text>
+        </Pressable>
+        <Pressable
+          testID="tab-shot"
+          onPress={() => setActiveTab("shot")}
+          style={[styles.tabBtn, activeTab === "shot" ? styles.tabBtnActive : undefined]}
+        >
+          <Text
+            style={[styles.tabText, activeTab === "shot" ? styles.tabTextActive : undefined]}
+          >
+            2. Cấu hình cú đánh
+          </Text>
+        </Pressable>
+      </View>
+    </View>
+  );
+
+  return (
+    <SafeAreaView style={styles.safeArea} edges={["bottom"]}>
+      {/* On Native Android, keep Skia Canvas outside ScrollView; on Web SVG scrolls seamlessly inside one full-page ScrollView */}
+      {!isWeb ? topTableBlock : null}
+
+      <ScrollView
+        style={styles.controlsScroll}
+        contentContainerStyle={isWeb ? styles.webScrollContent : styles.content}
+      >
+        {isWeb ? topTableBlock : null}
+        <View style={isWeb ? styles.webInnerPad : styles.nativeInnerWrap}>
         <Text style={styles.canvasHint}>
           {isPlacingGoalMode
             ? "Chế độ đặt vùng điều bi: chạm hoặc kéo trên mặt vải để di chuyển vòng xanh lá."
@@ -433,6 +443,7 @@ export default function TableEditorScreen() {
             }}
           />
         )}
+        </View>
       </ScrollView>
     </SafeAreaView>
   );
@@ -441,6 +452,7 @@ export default function TableEditorScreen() {
 const styles = StyleSheet.create({
   safeArea: {
     flex: 1,
+    minHeight: 0,
     backgroundColor: THEME.colors.bgPrimary,
   },
   pinnedTop: {
@@ -454,11 +466,22 @@ const styles = StyleSheet.create({
   },
   controlsScroll: {
     flex: 1,
+    minHeight: 0,
   },
   content: {
     padding: THEME.spacing.md,
     gap: THEME.spacing.md,
     paddingBottom: THEME.spacing.xxxl,
+  },
+  webScrollContent: {
+    paddingBottom: THEME.spacing.xxxl,
+  },
+  webInnerPad: {
+    padding: THEME.spacing.md,
+    gap: THEME.spacing.md,
+  },
+  nativeInnerWrap: {
+    gap: THEME.spacing.md,
   },
   topRow: {
     flexDirection: "row",

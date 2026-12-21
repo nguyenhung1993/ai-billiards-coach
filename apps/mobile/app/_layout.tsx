@@ -1,13 +1,50 @@
 import React, { useEffect } from "react";
 import { StatusBar } from "expo-status-bar";
-import { Stack } from "expo-router";
+import { Stack, useRouter } from "expo-router";
+import { Ionicons } from "@expo/vector-icons";
 import { GestureHandlerRootView } from "react-native-gesture-handler";
 import { SafeAreaProvider } from "react-native-safe-area-context";
 import { Provider } from "react-redux";
-import { Platform, StyleSheet, View } from "react-native";
+import { Platform, Pressable, StyleSheet, Text, View } from "react-native";
 import { THEME } from "@/constants/theme";
 import { store } from "@/store";
 import { loadSavedSessions } from "@/store/historySlice";
+
+function HeaderBackButton() {
+  const router = useRouter();
+  const handleBack = () => {
+    if (router.canGoBack()) {
+      router.back();
+    } else {
+      router.replace("/(tabs)");
+    }
+  };
+  return (
+    <Pressable
+      testID="header-back-btn"
+      onPress={handleBack}
+      style={styles.headerBackBtn}
+      hitSlop={8}
+    >
+      <Ionicons name="arrow-back" size={20} color={THEME.colors.textPrimary} />
+    </Pressable>
+  );
+}
+
+function HeaderHomeButton() {
+  const router = useRouter();
+  return (
+    <Pressable
+      testID="header-home-btn"
+      onPress={() => router.replace("/(tabs)")}
+      style={styles.headerHomeBtn}
+      hitSlop={8}
+    >
+      <Ionicons name="home-outline" size={15} color={THEME.colors.neonGreen} />
+      <Text style={styles.headerHomeText}>Trang chủ</Text>
+    </Pressable>
+  );
+}
 
 function AppBootstrap() {
   useEffect(() => {
@@ -21,7 +58,9 @@ function AppBootstrap() {
         headerTintColor: THEME.colors.textPrimary,
         headerTitleStyle: { fontWeight: "700", fontSize: 16 },
         headerShadowVisible: false,
-        contentStyle: { backgroundColor: THEME.colors.bgPrimary },
+        contentStyle: { backgroundColor: THEME.colors.bgPrimary, flex: 1, minHeight: 0 },
+        headerLeft: () => <HeaderBackButton />,
+        headerRight: () => <HeaderHomeButton />,
       }}
     >
       <Stack.Screen name="(tabs)" options={{ headerShown: false }} />
@@ -68,7 +107,7 @@ export default function RootLayout() {
   const isWeb = Platform.OS === "web";
   return (
     <GestureHandlerRootView style={styles.root}>
-      <SafeAreaProvider>
+      <SafeAreaProvider style={styles.root}>
         <Provider store={store}>
           <StatusBar style="light" />
           {isWeb ? (
@@ -89,17 +128,55 @@ export default function RootLayout() {
 const styles = StyleSheet.create({
   root: {
     flex: 1,
+    minHeight: 0,
     backgroundColor: THEME.colors.bgPrimary,
   },
   webOuter: {
     flex: 1,
+    minHeight: 0,
+    width: "100%",
+    height: "100%",
     backgroundColor: "#070A09",
     alignItems: "center",
+    overflow: "hidden",
   },
   webShell: {
     flex: 1,
+    minHeight: 0,
     width: "100%",
-    maxWidth: 520,
+    maxWidth: 560,
+    height: "100%",
     backgroundColor: THEME.colors.bgPrimary,
+    borderLeftWidth: 1,
+    borderRightWidth: 1,
+    borderColor: "#18221D",
+    overflow: "hidden",
+  },
+  headerBackBtn: {
+    width: 34,
+    height: 34,
+    borderRadius: 17,
+    alignItems: "center",
+    justifyContent: "center",
+    marginRight: 6,
+    backgroundColor: THEME.colors.bgSurface,
+    borderWidth: 1,
+    borderColor: THEME.colors.borderSubtle,
+  },
+  headerHomeBtn: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 4,
+    paddingHorizontal: 10,
+    paddingVertical: 5,
+    borderRadius: THEME.radius.full,
+    backgroundColor: "rgba(34, 255, 136, 0.10)",
+    borderWidth: 1,
+    borderColor: "rgba(34, 255, 136, 0.35)",
+  },
+  headerHomeText: {
+    fontSize: 11.5,
+    fontWeight: "700",
+    color: THEME.colors.neonGreen,
   },
 });

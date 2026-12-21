@@ -199,7 +199,7 @@ export default function CalibrationScreen() {
 
   return (
     <SafeAreaView style={styles.safeArea} edges={["bottom"]}>
-      <ScrollView contentContainerStyle={styles.scrollContent}>
+      <ScrollView style={styles.scroll} contentContainerStyle={styles.scrollContent}>
         <SurfaceCard tone="default" style={styles.instructionCard}>
           <View style={styles.instructionHeader}>
             <Text style={styles.instructionTitle}>Kéo 4 điểm góc trùng mặt vải chơi</Text>
@@ -301,7 +301,12 @@ export default function CalibrationScreen() {
 const styles = StyleSheet.create({
   safeArea: {
     flex: 1,
+    minHeight: 0,
     backgroundColor: THEME.colors.bgPrimary,
+  },
+  scroll: {
+    flex: 1,
+    minHeight: 0,
   },
   emptyWrap: {
     flex: 1,

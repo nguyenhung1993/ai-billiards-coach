@@ -68,7 +68,7 @@ export default function ProfileScreen() {
 
   return (
     <SafeAreaView style={styles.safeArea} edges={["top"]}>
-      <ScrollView contentContainerStyle={styles.content}>
+      <ScrollView style={styles.scroll} contentContainerStyle={styles.content}>
         <View style={styles.header}>
           <Text style={styles.title}>Hồ sơ & Cài đặt</Text>
           <Text style={styles.subtitle}>
@@ -298,7 +298,12 @@ export default function ProfileScreen() {
 const styles = StyleSheet.create({
   safeArea: {
     flex: 1,
+    minHeight: 0,
     backgroundColor: THEME.colors.bgPrimary,
+  },
+  scroll: {
+    flex: 1,
+    minHeight: 0,
   },
   content: {
     padding: THEME.spacing.lg,

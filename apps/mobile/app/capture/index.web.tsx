@@ -119,7 +119,7 @@ export default function CaptureWebScreen() {
 
     return (
       <SafeAreaView style={styles.safeArea} edges={["bottom"]}>
-        <ScrollView contentContainerStyle={styles.previewScroll}>
+        <ScrollView style={styles.scroll} contentContainerStyle={styles.previewScroll}>
           <View style={styles.previewImageWrap}>
             <Image
               source={{ uri: capturedPhoto.uri }}
@@ -191,7 +191,7 @@ export default function CaptureWebScreen() {
 
   return (
     <SafeAreaView style={styles.safeArea} edges={["bottom"]}>
-      <ScrollView contentContainerStyle={styles.captureScroll}>
+      <ScrollView style={styles.scroll} contentContainerStyle={styles.captureScroll}>
         {/* Hidden native file inputs for iPhone/Android rear camera & photo library */}
         <input
           ref={cameraInputRef}
@@ -261,7 +261,12 @@ export default function CaptureWebScreen() {
 const styles = StyleSheet.create({
   safeArea: {
     flex: 1,
+    minHeight: 0,
     backgroundColor: THEME.colors.bgPrimary,
+  },
+  scroll: {
+    flex: 1,
+    minHeight: 0,
   },
   captureScroll: {
     padding: THEME.spacing.lg,
