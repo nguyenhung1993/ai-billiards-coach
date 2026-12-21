@@ -27,7 +27,10 @@ if errorlevel 1 (
 )
 
 echo [3/3] Dang day len Cloudflare Pages (%PROJECT_NAME%)...
-call npx --yes wrangler pages deploy dist --project-name=%PROJECT_NAME% --branch=main --commit-dirty=true
+cd /d "d:\Phoenix\ai-billiards-coach"
+set CI=true
+set WRANGLER_HIDE_BANNER=true
+call npx --yes wrangler pages deploy "d:\Phoenix\ai-billiards-coach\apps\mobile\dist" --project-name=%PROJECT_NAME% --branch=main --commit-dirty=true
 if errorlevel 1 (
     echo [CANH BAO] Chua day duoc qua Wrangler CLI. Hay kiem tra dang nhap 'npx wrangler login' hoac tao project '%PROJECT_NAME%' tren Cloudflare Pages.
     pause

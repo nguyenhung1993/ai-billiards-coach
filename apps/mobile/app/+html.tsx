@@ -23,10 +23,22 @@ export default function RootHtml({ children }: PropsWithChildren) {
         <meta name="apple-mobile-web-app-title" content="AI Bida Coach" />
         <link rel="manifest" href="/manifest.json" />
         <link rel="apple-touch-icon" href="/icon-512.png" />
+        <link
+          rel="preload"
+          href="/fonts/Ionicons.ttf"
+          as="font"
+          type="font/ttf"
+          crossOrigin="anonymous"
+        />
         <ScrollViewStyleReset />
         <style
           dangerouslySetInnerHTML={{
             __html: `
+              @font-face {
+                font-family: "ionicons";
+                src: url("/fonts/Ionicons.ttf") format("truetype");
+                font-display: block;
+              }
               html, body, #root {
                 background-color: #070A09;
                 margin: 0;
