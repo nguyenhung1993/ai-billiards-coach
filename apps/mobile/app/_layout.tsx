@@ -4,7 +4,7 @@ import { Stack } from "expo-router";
 import { GestureHandlerRootView } from "react-native-gesture-handler";
 import { SafeAreaProvider } from "react-native-safe-area-context";
 import { Provider } from "react-redux";
-import { StyleSheet } from "react-native";
+import { Platform, StyleSheet, View } from "react-native";
 import { THEME } from "@/constants/theme";
 import { store } from "@/store";
 import { loadSavedSessions } from "@/store/historySlice";
@@ -65,12 +65,21 @@ function AppBootstrap() {
 }
 
 export default function RootLayout() {
+  const isWeb = Platform.OS === "web";
   return (
     <GestureHandlerRootView style={styles.root}>
       <SafeAreaProvider>
         <Provider store={store}>
           <StatusBar style="light" />
-          <AppBootstrap />
+          {isWeb ? (
+            <View style={styles.webOuter}>
+              <View style={styles.webShell}>
+                <AppBootstrap />
+              </View>
+            </View>
+          ) : (
+            <AppBootstrap />
+          )}
         </Provider>
       </SafeAreaProvider>
     </GestureHandlerRootView>
@@ -80,6 +89,17 @@ export default function RootLayout() {
 const styles = StyleSheet.create({
   root: {
     flex: 1,
+    backgroundColor: THEME.colors.bgPrimary,
+  },
+  webOuter: {
+    flex: 1,
+    backgroundColor: "#070A09",
+    alignItems: "center",
+  },
+  webShell: {
+    flex: 1,
+    width: "100%",
+    maxWidth: 520,
     backgroundColor: THEME.colors.bgPrimary,
   },
 });

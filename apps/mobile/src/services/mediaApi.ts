@@ -1,3 +1,4 @@
+import { Platform } from "react-native";
 import { z } from "zod";
 import { apiClient, normalizeApiError } from "@/services/apiClient";
 import type { CapturedPhoto, ImageQualityReport } from "@/types/domain";
@@ -55,14 +56,22 @@ export async function uploadTableImage(photo: CapturedPhoto): Promise<ImageUploa
   try {
     const formData = new FormData();
     const ext = photo.mimeType.includes("png") ? "png" : "jpg";
-    const filePayload: ReactNativeMultipartFile = {
-      uri: photo.uri,
-      name: `billiards-table.${ext}`,
-      type: photo.mimeType || "image/jpeg",
-    };
+    const filename = `billiards-table.${ext}`;
 
-    // React Native FormData expects a { uri, name, type } object cast cleanly via unknown
-    formData.append("file", filePayload as unknown as Blob);
+    if (Platform.OS === "web") {
+      // Browser FormData requires a real Blob/File fetched from objectURL or dataURL
+      const blobRes = await fetch(photo.uri);
+      const blob = await blobRes.blob();
+      formData.append("file", blob, filename);
+    } else {
+      const filePayload: ReactNativeMultipartFile = {
+        uri: photo.uri,
+        name: filename,
+        type: photo.mimeType || "image/jpeg",
+      };
+      // React Native FormData expects a { uri, name, type } object cast cleanly via unknown
+      formData.append("file", filePayload as unknown as Blob);
+    }
 
     const response = await apiClient.post<unknown>("/images", formData, {
       headers: {

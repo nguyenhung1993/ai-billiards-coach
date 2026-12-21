@@ -1,5 +1,5 @@
 import React, { useMemo, useRef } from "react";
-import { PanResponder, StyleSheet, Text, View } from "react-native";
+import { PanResponder, Platform, StyleSheet, Text, View } from "react-native";
 import { THEME } from "@/constants/theme";
 
 export type CueTipDiagramProps = {
@@ -107,6 +107,7 @@ function CueTipDiagramComponent({
         style={[
           styles.ball,
           interactive ? styles.ballInteractive : undefined,
+          interactive && Platform.OS === "web" ? ({ touchAction: "none", userSelect: "none", cursor: "pointer" } as object) : undefined,
           { width: size, height: size, borderRadius: radius },
         ]}
       >

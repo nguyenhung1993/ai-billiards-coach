@@ -1,0 +1,19 @@
+{
+  "name": "AI Billiards Coach",
+  "short_name": "AI Bida Coach",
+  "description": "Trợ lý AI tính băng 1–4 băng, ép phê, điều bi 2D chuẩn WPA và luyện tập Pool 6 lỗ.",
+  "start_url": "/",
+  "display": "standalone",
+  "orientation": "portrait",
+  "background_color": "#0D1110",
+  "theme_color": "#0D1110",
+  "lang": "vi",
+  "icons": [
+    {
+      "src": "/icon-512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "any maskable"
+    }
+  ]
+}
